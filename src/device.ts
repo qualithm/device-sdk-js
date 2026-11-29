@@ -31,6 +31,7 @@ import {
   ConnectionError,
   CredentialError,
   PayloadTooLargeError,
+  PlanLimitError,
   RenewalError,
   TopicError
 } from "./errors.js"
@@ -133,6 +134,16 @@ const toMessage = (payload: string | Uint8Array): string | Buffer =>
 const asError = (value: unknown): Error =>
   value instanceof Error ? value : new Error(String(value))
 
+/** The CONNACK reason code for a connection refused by the plan's connected-device limit. */
+const PLAN_LIMIT_REASON_CODE = 0x97
+
+/** The message when a `0x97` CONNACK carries no reason string. */
+const PLAN_LIMIT_DEFAULT_MESSAGE =
+  "the gateway refused the connection: the team is at its plan's connected-device limit"
+
+/** The least wait before reconnecting after a plan-limit refusal, so slots can free. */
+export const PLAN_LIMIT_RETRY_MS = 60_000
+
 /** CONNACK reason codes that name another gateway: `0x9C` Use another server, `0x9D` Server moved. */
 const REDIRECT_REASON_CODES: ReadonlySet<number> = new Set([0x9c, 0x9d])
 
@@ -163,6 +174,23 @@ export const parseServerReference = (
     return undefined
   }
   return { host, port: named }
+}
+
+/** The message of a CONNACK refused by the plan's connected-device limit, if this is one. */
+const planLimitMessage = (packet: unknown): string | undefined => {
+  if (typeof packet !== "object" || packet === null) {
+    return undefined
+  }
+  const { cmd, reasonCode, properties } = packet as {
+    cmd?: unknown
+    reasonCode?: unknown
+    properties?: { reasonString?: unknown }
+  }
+  if (cmd !== "connack" || reasonCode !== PLAN_LIMIT_REASON_CODE) {
+    return undefined
+  }
+  const reason = properties?.reasonString
+  return typeof reason === "string" && reason !== "" ? reason : PLAN_LIMIT_DEFAULT_MESSAGE
 }
 
 /** The gateway a refusing CONNACK sends the device to, if it names one. */
@@ -242,6 +270,10 @@ export class Device {
   private redirected = false
   /** The save of the gateway the last redirect named, while one is pending. */
   private redirectSave: Promise<void> | null = null
+  /** The message of a plan-limit refusal, until its connection closes or a connect succeeds. */
+  private planLimitRefusal: string | undefined = undefined
+  /** Whether the last refusal was the plan's limit, so the next reconnect waits longer. */
+  private planLimited = false
   private state: ConnectionState = "idle"
   /**
    * The event payload ceiling the gateway advertised in CONNACK
@@ -675,6 +707,11 @@ export class Device {
   private bindClientEvents(client: MqttClient): void {
     this.bindReconnectBackoff(client)
     client.on("packetreceive", (packet) => {
+      const limited = planLimitMessage(packet)
+      if (limited !== undefined) {
+        this.planLimitRefusal = limited
+        this.planLimited = true
+      }
       const port = typeof client.options.port === "number" ? client.options.port : DEFAULT_PORT
       const target = redirectTarget(packet, port)
       if (target !== undefined) {
@@ -682,6 +719,7 @@ export class Device {
       }
     })
     client.on("connect", () => {
+      this.planLimitRefusal = undefined
       this.setState("connected")
       if (this.hasConnectedOnce) {
         // A reconnect re-declares the manifest; the platform upserts it.
@@ -695,6 +733,7 @@ export class Device {
       this.setState("reconnecting")
     })
     client.on("close", () => {
+      this.planLimitRefusal = undefined
       if (this.state !== "closed") {
         this.setState("reconnecting")
       }
@@ -706,7 +745,7 @@ export class Device {
       this.emitMessage(topic, payload)
     })
     client.on("error", (error) => {
-      this.emitError(error)
+      this.emitError(this.planLimitError(error) ?? error)
     })
   }
 
@@ -740,7 +779,9 @@ export class Device {
    * listener or `_cleanUp`). Keeping `client.options.reconnectPeriod` at the
    * next backoff delay varies the wait per attempt while mqtt.js keeps owning
    * the timer, so `end()` still clears it and never re-arms it. The `close`
-   * listener is prepended to run before mqtt.js's own.
+   * listener is prepended to run before mqtt.js's own. After a plan-limit
+   * refusal each wait grows by {@link PLAN_LIMIT_RETRY_MS} until a connect is
+   * accepted.
    */
   private bindReconnectBackoff(client: MqttClient): void {
     const base = this.options.reconnectPeriodMs ?? DEFAULT_RECONNECT_MS
@@ -749,10 +790,12 @@ export class Device {
     }
     let failures = 0
     const arm = (): void => {
-      client.options.reconnectPeriod = reconnectDelay(Math.max(1, failures), base)
+      const wait = reconnectDelay(Math.max(1, failures), base)
+      client.options.reconnectPeriod = this.planLimited ? PLAN_LIMIT_RETRY_MS + wait : wait
     }
     client.on("connect", () => {
       failures = 0
+      this.planLimited = false
       arm()
     })
     client.prependListener("close", () => {
@@ -819,11 +862,20 @@ export class Device {
       }
       const onError = (error: Error): void => {
         client.removeListener("connect", onConnect)
-        reject(new ConnectionError("could not connect to the gateway", { cause: error }))
+        reject(
+          this.planLimitError(error) ??
+            new ConnectionError("could not connect to the gateway", { cause: error })
+        )
       }
       client.once("connect", onConnect)
       client.once("error", onError)
     })
+  }
+
+  /** `error` as a {@link PlanLimitError} when the CONNACK before it was a plan-limit refusal. */
+  private planLimitError(error: Error): PlanLimitError | undefined {
+    const message = this.planLimitRefusal
+    return message === undefined ? undefined : new PlanLimitError(message, { cause: error })
   }
 
   private requireClient(): MqttClient {
