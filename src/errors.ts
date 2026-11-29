@@ -132,6 +132,23 @@ export class ConnectionError extends QualithmDeviceError {
   }
 }
 
+/**
+ * A connection the gateway refused because the team is at its plan's connected-device limit
+ * (CONNACK `0x97`). It extends {@link ConnectionError}, so existing handlers still match, and
+ * keeps its tag. The message is the gateway's reason string.
+ */
+export class PlanLimitError extends ConnectionError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = "PlanLimitError"
+  }
+
+  /** Type-narrowing check for PlanLimitError. */
+  static override isError(value: unknown): value is PlanLimitError {
+    return value instanceof PlanLimitError
+  }
+}
+
 /** Failure enrolling for an mTLS certificate credential via CSR submission. */
 export class EnrollError extends QualithmDeviceError {
   /** Discriminant tag — always `"EnrollError"`. */
