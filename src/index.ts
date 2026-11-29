@@ -31,6 +31,7 @@ export {
   CredentialError,
   EnrollError,
   PayloadTooLargeError,
+  PlanLimitError,
   ProvisioningError,
   QualithmDeviceError,
   RenewalError,

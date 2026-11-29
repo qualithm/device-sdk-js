@@ -105,7 +105,9 @@ claimed broker has none, so it needs `broker.host` or a fresh claim.
   atomically renames, so a power loss mid-write cannot corrupt the credential.
 - **Automatic reconnect** — a dropped or refused connection retries after a random wait whose
   ceiling doubles from `reconnectPeriodMs` (1 s) up to 30 s, and resets once connected, so a fleet
-  never retries in lockstep. Subscriptions are re-established on resume.
+  never retries in lockstep. Subscriptions are re-established on resume. A connection refused
+  because the team is at its plan's connected-device limit waits at least a minute longer each time,
+  until one is accepted.
 - **Publish retry** — when the gateway can't take a QoS 1 publish, it answers with a failed PUBACK
   and the SDK publishes the message again after a random wait, up to five attempts, before
   `publish()` rejects. Each QoS 1 message carries a `msg-id` user property that stays the same
@@ -201,16 +203,19 @@ device's identity from the platform, not from the setup network.
 ### Error Handling
 
 All errors extend `QualithmDeviceError`; each subclass exposes a static `isError()` for
-`instanceof`-free narrowing.
+`instanceof`-free narrowing. `PlanLimitError` extends `ConnectionError`, so a `ConnectionError`
+handler still catches it; `connect()` rejects with it, and `onError` reports it for a reconnect.
 
 ```ts
-import { ClaimError, CredentialError } from "@qualithm/device"
+import { ClaimError, CredentialError, PlanLimitError } from "@qualithm/device"
 
 try {
   await device.connect()
 } catch (error) {
   if (CredentialError.isError(error)) {
     // missing or unreadable credential
+  } else if (PlanLimitError.isError(error)) {
+    // the team is at its plan's connected-device limit: check Usage in the app
   } else if (ClaimError.isError(error)) {
     // claim code rejected or endpoint unreachable
   } else {

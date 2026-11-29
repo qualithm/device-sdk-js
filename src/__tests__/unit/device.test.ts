@@ -3,8 +3,14 @@ import { EventEmitter } from "node:events"
 import { connect, type MqttClient } from "mqtt"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { assertContractTopic, Device, resolveBroker } from "../../device.js"
-import { ConnectionError, CredentialError, PayloadTooLargeError, TopicError } from "../../errors.js"
+import { assertContractTopic, Device, PLAN_LIMIT_RETRY_MS, resolveBroker } from "../../device.js"
+import {
+  ConnectionError,
+  CredentialError,
+  PayloadTooLargeError,
+  PlanLimitError,
+  TopicError
+} from "../../errors.js"
 import { createMemoryCredentialStore } from "../../store.js"
 import type { CredentialStore, DeviceCredential } from "../../types.js"
 
@@ -429,6 +435,101 @@ describe("Device errors", () => {
 
     client.emit("connect", { properties: {} })
     expect(client.options.reconnectPeriod).toBe(499)
+    client.emit("close")
+    expect(armed.at(-1)).toBe(499)
+    vi.mocked(Math.random).mockRestore()
+  })
+
+  it("rejects connect() with PlanLimitError on a 0x97 CONNACK, carrying its reason", async () => {
+    const device = newDevice(await seededStore(tokenCredential))
+    const client = new FakeMqttClient()
+    vi.mocked(connect).mockReturnValue(client as unknown as MqttClient)
+    const pending = device.connect()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    client.emit("packetreceive", {
+      cmd: "connack",
+      reasonCode: 0x97,
+      properties: { reasonString: "team is at its plan's connected-device limit (100)" }
+    })
+    client.emit("error", new Error("Connection refused: Quota exceeded"))
+
+    const refused = await pending.then(
+      () => undefined,
+      (error: unknown) => error
+    )
+    expect(refused).toBeInstanceOf(PlanLimitError)
+    expect(refused).toBeInstanceOf(ConnectionError)
+    expect(PlanLimitError.isError(refused)).toBe(true)
+    expect((refused as PlanLimitError).message).toBe(
+      "team is at its plan's connected-device limit (100)"
+    )
+    expect((refused as PlanLimitError).tag).toBe("ConnectionError")
+    expect(client.ended).toBe(true)
+  })
+
+  it("names the limit when a 0x97 CONNACK carries no reason string", async () => {
+    const device = newDevice(await seededStore(tokenCredential))
+    const client = new FakeMqttClient()
+    vi.mocked(connect).mockReturnValue(client as unknown as MqttClient)
+    const pending = device.connect()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    client.emit("packetreceive", { cmd: "connack", reasonCode: 0x97 })
+    client.emit("error", new Error("Connection refused: Quota exceeded"))
+
+    await expect(pending).rejects.toThrow(
+      "the gateway refused the connection: the team is at its plan's connected-device limit"
+    )
+  })
+
+  it.each([0x87, 0x9f])("keeps a 0x%s refusal a plain ConnectionError", async (reasonCode) => {
+    const device = newDevice(await seededStore(tokenCredential))
+    const client = new FakeMqttClient()
+    vi.mocked(connect).mockReturnValue(client as unknown as MqttClient)
+    const pending = device.connect()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    client.emit("packetreceive", { cmd: "connack", reasonCode })
+    client.emit("error", new Error("Connection refused"))
+
+    const refused = await pending.then(
+      () => undefined,
+      (error: unknown) => error
+    )
+    expect(refused).toBeInstanceOf(ConnectionError)
+    expect(refused).not.toBeInstanceOf(PlanLimitError)
+  })
+
+  it("reports a reconnect refused with 0x97 as PlanLimitError and waits a minute more", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.999999)
+    const device = new Device({
+      capabilities: [{ key: "power", type: "onoff" }],
+      provisioningUrl: "https://api.example.com",
+      broker: { host: "gw.example.com" },
+      reconnectPeriodMs: 500,
+      store: await seededStore(tokenCredential)
+    })
+    const client = new FakeMqttClient()
+    const armed: (number | undefined)[] = []
+    client.on("close", () => {
+      armed.push(client.options.reconnectPeriod)
+    })
+    const errors: Error[] = []
+    device.onError((error) => {
+      errors.push(error)
+    })
+    await connectWith(device, client)
+
+    client.emit("packetreceive", { cmd: "connack", reasonCode: 0x97 })
+    client.emit("error", new Error("Connection refused: Quota exceeded"))
+    client.emit("close")
+    client.emit("close")
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(PlanLimitError)
+    expect(armed).toEqual([PLAN_LIMIT_RETRY_MS + 499, PLAN_LIMIT_RETRY_MS + 999])
+
+    client.emit("error", new Error("Connection refused"))
+    expect(errors[1]).not.toBeInstanceOf(PlanLimitError)
+
+    client.emit("connect", { properties: {} })
     client.emit("close")
     expect(armed.at(-1)).toBe(499)
     vi.mocked(Math.random).mockRestore()
