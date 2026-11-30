@@ -255,7 +255,7 @@ describe("wire: renew", () => {
 
     expect(renewed).toEqual({
       ...fixture.token.current,
-      token: "qmd_new",
+      token: "qm_dsk_new",
       issuedAt: RENEWED_AT,
       expiresAt: "2026-03-02T00:00:00.000Z"
     })

@@ -10,7 +10,7 @@
  * bun run examples/softap-provisioning.ts
  * curl -X POST http://127.0.0.1:8080/provision/claim \
  *   -H 'content-type: application/json' \
- *   -d '{"code":"qmc_..."}'
+ *   -d '{"code":"qm_clm_..."}'
  * ```
  */
 
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   if (address !== null) {
     console.log(`  serving the claim exchange on http://${address.host}:${String(address.port)}`)
   }
-  console.log('  POST {"code":"qmc_..."} to /provision/claim to claim this device')
+  console.log('  POST {"code":"qm_clm_..."} to /provision/claim to claim this device')
 }
 
 main().catch(console.error)

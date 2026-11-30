@@ -87,7 +87,7 @@ export function createTestCredential(overrides: Partial<DeviceCredential> = {}):
     teamId: "team-1",
     scopeId: "scope-1",
     kind: "token",
-    token: "qmd_testsecret",
+    token: "qm_dsk_testsecret",
     issuedAt: "2026-01-01T00:00:00.000Z",
     ...overrides
   }

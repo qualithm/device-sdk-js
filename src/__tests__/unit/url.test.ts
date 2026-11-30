@@ -63,7 +63,7 @@ describe("atApiUrl", () => {
     teamId: "t",
     scopeId: "s",
     kind: "token",
-    token: "qmd_abc",
+    token: "qm_dsk_abc",
     issuedAt: "2026-01-01T00:00:00.000Z"
   }
   const learned: DeviceCredential = { ...claimed, apiUrl: zoneUrl }
