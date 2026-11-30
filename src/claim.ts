@@ -12,7 +12,7 @@ import { parseApiUrl, trimTrailingSlash } from "./url.js"
 
 /** Body sent to the provisioning endpoint. */
 export type ClaimRequest = {
-  /** The single-use claim code, as issued: it starts with `qmc_`. */
+  /** The single-use claim code, as issued: it starts with `qm_clm_`. */
   code: string
   /** Optional human-friendly device name. */
   name?: string

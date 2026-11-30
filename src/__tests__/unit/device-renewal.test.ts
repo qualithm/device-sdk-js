@@ -33,7 +33,7 @@ const credential: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_old",
+  token: "qm_dsk_old",
   issuedAt: new Date(ISSUED).toISOString(),
   expiresAt: new Date(ISSUED + 30 * DAY_MS).toISOString()
 }
@@ -84,7 +84,7 @@ afterEach(() => {
 
 describe("Device credential renewal", () => {
   it("renews before expiry and presents the new token on the next reconnect", async () => {
-    const fetchMock = vi.fn(async () => Promise.resolve(renewedBody("qmd_new", Date.now())))
+    const fetchMock = vi.fn(async () => Promise.resolve(renewedBody("qm_dsk_new", Date.now())))
     vi.stubGlobal("fetch", fetchMock)
     const store = await seeded(credential)
     const device = newDevice(store)
@@ -96,9 +96,9 @@ describe("Device credential renewal", () => {
 
     await vi.advanceTimersByTimeAsync(2 * DAY_MS)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect((await store.load())?.token).toBe("qmd_new")
-    expect(device.identity?.token).toBe("qmd_new")
-    expect(client.options).toMatchObject({ username: "dev_1", password: "qmd_new" })
+    expect((await store.load())?.token).toBe("qm_dsk_new")
+    expect(device.identity?.token).toBe("qm_dsk_new")
+    expect(client.options).toMatchObject({ username: "dev_1", password: "qm_dsk_new" })
 
     // The renewed credential is renewed again two thirds into its own lifetime.
     await vi.advanceTimersByTimeAsync(20 * DAY_MS)
@@ -107,7 +107,7 @@ describe("Device credential renewal", () => {
   })
 
   it("keeps the old credential when a renewal is interrupted, then retries", async () => {
-    vi.stubGlobal("fetch", async () => Promise.resolve(renewedBody("qmd_new", Date.now())))
+    vi.stubGlobal("fetch", async () => Promise.resolve(renewedBody("qm_dsk_new", Date.now())))
     const store = await seeded(credential)
     const save = vi.spyOn(store, "save").mockRejectedValueOnce(new Error("power lost"))
     const errors: Error[] = []
@@ -119,13 +119,13 @@ describe("Device credential renewal", () => {
 
     await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
     expect(errors.map((error) => error.message)).toEqual(["power lost"])
-    expect((await store.load())?.token).toBe("qmd_old")
-    expect(device.identity?.token).toBe("qmd_old")
+    expect((await store.load())?.token).toBe("qm_dsk_old")
+    expect(device.identity?.token).toBe("qm_dsk_old")
 
     await vi.advanceTimersByTimeAsync(60_000)
     expect(save).toHaveBeenCalledTimes(2)
-    expect((await store.load())?.token).toBe("qmd_new")
-    expect(device.identity?.token).toBe("qmd_new")
+    expect((await store.load())?.token).toBe("qm_dsk_new")
+    expect(device.identity?.token).toBe("qm_dsk_new")
     await device.disconnect()
   })
 
@@ -151,11 +151,11 @@ describe("Device credential renewal", () => {
 
   it("renews a credential already due before connecting", async () => {
     vi.setSystemTime(ISSUED + 25 * DAY_MS)
-    vi.stubGlobal("fetch", async () => Promise.resolve(renewedBody("qmd_new", Date.now())))
+    vi.stubGlobal("fetch", async () => Promise.resolve(renewedBody("qm_dsk_new", Date.now())))
     const device = newDevice(await seeded(credential))
     await connectWith(device, new FakeMqttClient())
 
-    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qmd_new" })
+    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qm_dsk_new" })
     await device.disconnect()
   })
 
@@ -166,7 +166,7 @@ describe("Device credential renewal", () => {
     device.onError(() => undefined)
     await connectWith(device, new FakeMqttClient())
 
-    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qmd_old" })
+    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qm_dsk_old" })
     await device.disconnect()
   })
 
@@ -193,7 +193,7 @@ describe("Device credential renewal", () => {
 
   it("renews at the API URL the stored credential names", async () => {
     const fetchMock = vi.fn(async (_url: string) =>
-      Promise.resolve(renewedBody("qmd_new", Date.now()))
+      Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
     )
     vi.stubGlobal("fetch", fetchMock)
     const device = newDevice(await seeded({ ...credential, apiUrl: ZONE_URL }))
@@ -202,13 +202,13 @@ describe("Device credential renewal", () => {
     await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${ZONE_URL}${RENEW_PATH}`])
-    expect(device.identity).toMatchObject({ token: "qmd_new", apiUrl: ZONE_URL })
+    expect(device.identity).toMatchObject({ token: "qm_dsk_new", apiUrl: ZONE_URL })
     await device.disconnect()
   })
 
   it("renews at provisioningUrl while the credential names no API URL", async () => {
     const fetchMock = vi.fn(async (_url: string) =>
-      Promise.resolve(renewedBody("qmd_new", Date.now()))
+      Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
     )
     vi.stubGlobal("fetch", fetchMock)
     const device = newDevice(await seeded(credential))
@@ -224,7 +224,7 @@ describe("Device credential renewal", () => {
 
   it("renews next at the API URL a renewal names", async () => {
     const fetchMock = vi.fn(async (_url: string) =>
-      Promise.resolve(renewedBody("qmd_new", Date.now(), ZONE_URL))
+      Promise.resolve(renewedBody("qm_dsk_new", Date.now(), ZONE_URL))
     )
     vi.stubGlobal("fetch", fetchMock)
     const store = await seeded(credential)
@@ -245,14 +245,14 @@ describe("Device credential renewal", () => {
   it("renews a due credential at its API URL before connecting", async () => {
     vi.setSystemTime(ISSUED + 25 * DAY_MS)
     const fetchMock = vi.fn(async (_url: string) =>
-      Promise.resolve(renewedBody("qmd_new", Date.now()))
+      Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
     )
     vi.stubGlobal("fetch", fetchMock)
     const device = newDevice(await seeded({ ...credential, apiUrl: ZONE_URL }))
     await connectWith(device, new FakeMqttClient())
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${ZONE_URL}${RENEW_PATH}`])
-    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qmd_new" })
+    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qm_dsk_new" })
     await device.disconnect()
   })
 
@@ -260,7 +260,7 @@ describe("Device credential renewal", () => {
     const fetchMock = vi.fn(async (url: string) =>
       new URL(url).origin === ZONE_URL
         ? Promise.reject(new TypeError("fetch failed"))
-        : Promise.resolve(renewedBody("qmd_new", Date.now()))
+        : Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
     )
     vi.stubGlobal("fetch", fetchMock)
     const store = await seeded({ ...credential, apiUrl: ZONE_URL })
@@ -282,7 +282,7 @@ describe("Device credential renewal", () => {
     expect(errors[0]?.message).toBe(
       `no response from ${ZONE_URL}: provisioningUrl answered instead`
     )
-    expect(await store.load()).toMatchObject({ token: "qmd_new", apiUrl: ZONE_URL })
+    expect(await store.load()).toMatchObject({ token: "qm_dsk_new", apiUrl: ZONE_URL })
     await device.disconnect()
   })
 
@@ -292,7 +292,7 @@ describe("Device credential renewal", () => {
       vi.fn(async (url: string) =>
         new URL(url).origin === ZONE_URL
           ? Promise.reject(new TypeError("fetch failed"))
-          : Promise.resolve(renewedBody("qmd_new", Date.now()))
+          : Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
       )
     )
     const memory = await seeded({ ...credential, apiUrl: ZONE_URL })
@@ -314,7 +314,7 @@ describe("Device credential renewal", () => {
     await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
 
     expect(events).toEqual([
-      "saved qmd_new",
+      "saved qm_dsk_new",
       `error no response from ${ZONE_URL}: provisioningUrl answered instead`
     ])
     await device.disconnect()
@@ -326,7 +326,7 @@ describe("Device credential renewal", () => {
       vi.fn(async (url: string) =>
         new URL(url).origin === ZONE_URL
           ? Promise.reject(new TypeError("fetch failed"))
-          : Promise.resolve(renewedBody("qmd_new", Date.now()))
+          : Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
       )
     )
     const memory = await seeded({ ...credential, apiUrl: ZONE_URL })
@@ -345,7 +345,7 @@ describe("Device credential renewal", () => {
     await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
 
     expect(errors.map((error) => error.message)).toEqual(["credential store is full"])
-    expect((await memory.load())?.token).toBe("qmd_old")
+    expect((await memory.load())?.token).toBe("qm_dsk_old")
     await device.disconnect()
   })
 
@@ -372,7 +372,7 @@ describe("Device credential renewal", () => {
       `no response from ${ZONE_URL}, then at provisioningUrl: could not reach the provisioning endpoint to renew the credential: check the network connection`
     )
     expect(errors[0]?.cause).toBeInstanceOf(AggregateError)
-    expect((await store.load())?.token).toBe("qmd_old")
+    expect((await store.load())?.token).toBe("qm_dsk_old")
     await device.disconnect()
   })
 
@@ -382,7 +382,7 @@ describe("Device credential renewal", () => {
         ? Promise.resolve(
             new Response(JSON.stringify({ message: "origin unreachable" }), { status: 530 })
           )
-        : Promise.resolve(renewedBody("qmd_new", Date.now()))
+        : Promise.resolve(renewedBody("qm_dsk_new", Date.now()))
     )
     vi.stubGlobal("fetch", fetchMock)
     const store = await seeded({ ...credential, apiUrl: ZONE_URL })
@@ -401,7 +401,7 @@ describe("Device credential renewal", () => {
     ])
     expect(errors).toHaveLength(1)
     expect(errors[0]?.message).toBe(`${ZONE_URL} answered 530: provisioningUrl answered instead`)
-    expect((await store.load())?.token).toBe("qmd_new")
+    expect((await store.load())?.token).toBe("qm_dsk_new")
     await device.disconnect()
   })
 
@@ -423,12 +423,12 @@ describe("Device credential renewal", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${ZONE_URL}${RENEW_PATH}`])
     expect(errors).toHaveLength(1)
     expect(errors[0]).toMatchObject({ status: 401, message: "unauthorized" })
-    expect((await store.load())?.token).toBe("qmd_old")
+    expect((await store.load())?.token).toBe("qm_dsk_old")
     await device.disconnect()
   })
 
   it("re-arms a renewal too far off for one timer", async () => {
-    const fetchMock = vi.fn(async () => Promise.resolve(renewedBody("qmd_new", Date.now())))
+    const fetchMock = vi.fn(async () => Promise.resolve(renewedBody("qm_dsk_new", Date.now())))
     vi.stubGlobal("fetch", fetchMock)
     const longLived = { ...credential, expiresAt: new Date(ISSUED + 90 * DAY_MS).toISOString() }
     const device = newDevice(await seeded(longLived))

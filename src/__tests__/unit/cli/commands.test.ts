@@ -44,7 +44,7 @@ const tokenCredential: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_secret",
+  token: "qm_dsk_secret",
   issuedAt: "2026-01-01T00:00:00.000Z"
 }
 
@@ -57,13 +57,13 @@ describe("claimCommand", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse({
         success: true,
-        data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qmd_x" }
+        data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qm_dsk_x" }
       })
     )
     const store = createMemoryCredentialStore()
 
     const credential = await claimCommand({
-      code: "qmc_x.y",
+      code: "qm_clm_x.y",
       provisioningUrl: "https://api.example.com",
       store
     })

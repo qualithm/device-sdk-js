@@ -24,9 +24,9 @@ describe("createRecordingCredentialStore", () => {
 
 describe("createTestCredential", () => {
   it("applies overrides over the default token credential", () => {
-    const credential = createTestCredential({ token: "qmd_custom" })
+    const credential = createTestCredential({ token: "qm_dsk_custom" })
 
-    expect(credential.token).toBe("qmd_custom")
+    expect(credential.token).toBe("qm_dsk_custom")
     expect(credential.kind).toBe("token")
   })
 })
