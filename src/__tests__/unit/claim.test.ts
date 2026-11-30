@@ -18,15 +18,15 @@ describe("claimDevice", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse({
         success: true,
-        data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qmd_abc" }
+        data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qm_dsk_abc" }
       })
     )
 
-    const credential = await claimDevice("https://api.example.com/", { code: "qmc_x.y" })
+    const credential = await claimDevice("https://api.example.com/", { code: "qm_clm_x.y" })
 
     expect(credential.deviceId).toBe("d")
     expect(credential.kind).toBe("token")
-    expect(credential.token).toBe("qmd_abc")
+    expect(credential.token).toBe("qm_dsk_abc")
   })
 
   it("stores the broker the platform returns for the device's zone", async () => {
@@ -36,23 +36,23 @@ describe("claimDevice", () => {
           deviceId: "d",
           scopeId: "s",
           teamId: "t",
-          secret: "qmd_abc",
+          secret: "qm_dsk_abc",
           broker: { host: "gw.test-sg-sin-a.qualithm.com", port: 8883 }
         }
       })
     )
 
-    const credential = await claimDevice("https://api.example.com", { code: "qmc_x.y" })
+    const credential = await claimDevice("https://api.example.com", { code: "qm_clm_x.y" })
 
     expect(credential.broker).toEqual({ host: "gw.test-sg-sin-a.qualithm.com", port: 8883 })
   })
 
   it("leaves the broker and API URL unset when an older platform omits them", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse({ data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qmd_abc" } })
+      jsonResponse({ data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qm_dsk_abc" } })
     )
 
-    const credential = await claimDevice("https://api.example.com", { code: "qmc_x.y" })
+    const credential = await claimDevice("https://api.example.com", { code: "qm_clm_x.y" })
 
     expect(credential).not.toHaveProperty("broker")
     expect(credential).not.toHaveProperty("apiUrl")
@@ -65,13 +65,13 @@ describe("claimDevice", () => {
           deviceId: "d",
           scopeId: "s",
           teamId: "t",
-          secret: "qmd_abc",
+          secret: "qm_dsk_abc",
           apiUrl: "https://api.test-sg-sin-a.qualithm.com/"
         }
       })
     )
 
-    const credential = await claimDevice("https://api.test.qualithm.com", { code: "qmc_x.y" })
+    const credential = await claimDevice("https://api.test.qualithm.com", { code: "qm_clm_x.y" })
 
     expect(credential.apiUrl).toBe("https://api.test-sg-sin-a.qualithm.com")
   })
@@ -83,13 +83,13 @@ describe("claimDevice", () => {
           deviceId: "d",
           scopeId: "s",
           teamId: "t",
-          secret: "qmd_abc",
+          secret: "qm_dsk_abc",
           apiUrl: "http://localhost:3000"
         }
       })
     )
 
-    const credential = await claimDevice("http://localhost:3000", { code: "qmc_x.y" })
+    const credential = await claimDevice("http://localhost:3000", { code: "qm_clm_x.y" })
 
     expect(credential).not.toHaveProperty("apiUrl")
   })

@@ -15,7 +15,7 @@ const tokenCredential: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_secret",
+  token: "qm_dsk_secret",
   issuedAt: "2026-01-01T00:00:00.000Z"
 }
 
@@ -43,7 +43,7 @@ describe("enrollDeviceCertificate", () => {
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
     expect(url).toBe("https://api.example.com/v1/provision/credentials/cert")
     const headers = init.headers as Record<string, string>
-    expect(headers.authorization).toBe(`Basic ${btoa(`${tokenCredential.deviceId}:qmd_secret`)}`)
+    expect(headers.authorization).toBe(`Basic ${btoa(`${tokenCredential.deviceId}:qm_dsk_secret`)}`)
     const body = JSON.parse(init.body as string) as { csrPem: string }
     expect(body.csrPem).toContain("BEGIN CERTIFICATE REQUEST")
   })

@@ -12,7 +12,7 @@ const sample: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_secret",
+  token: "qm_dsk_secret",
   issuedAt: new Date().toISOString()
 }
 
@@ -21,7 +21,7 @@ describe("memory store", () => {
     const store = createMemoryCredentialStore()
     expect(await store.load()).toBeNull()
     await store.save(sample)
-    expect((await store.load())?.token).toBe("qmd_secret")
+    expect((await store.load())?.token).toBe("qm_dsk_secret")
     await store.clear()
     expect(await store.load()).toBeNull()
   })

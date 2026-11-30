@@ -16,7 +16,7 @@ const credential: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_secret",
+  token: "qm_dsk_secret",
   issuedAt: new Date().toISOString()
 }
 
@@ -160,7 +160,7 @@ describe("POST /provision/claim", () => {
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: "qmc_x.y", name: "kitchen" })
+      body: JSON.stringify({ code: "qm_clm_x.y", name: "kitchen" })
     })
 
     expect(response.status).toBe(200)
@@ -169,7 +169,7 @@ describe("POST /provision/claim", () => {
     expect(identity.token).toBeUndefined()
 
     const handedOff = await provisioned
-    expect(handedOff.token).toBe("qmd_secret")
+    expect(handedOff.token).toBe("qm_dsk_secret")
     expect((await store.load())?.deviceId).toBe(credential.deviceId)
     expect(server.state).toBe("provisioned")
     expect(accessPoint.stopped).toBe(1)
@@ -185,10 +185,10 @@ describe("POST /provision/claim", () => {
 
     await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", name: "kitchen" })
+      body: JSON.stringify({ code: "qm_clm_x.y", name: "kitchen" })
     })
 
-    expect(exchange).toHaveBeenCalledWith({ code: "qmc_x.y", name: "kitchen" })
+    expect(exchange).toHaveBeenCalledWith({ code: "qm_clm_x.y", name: "kitchen" })
     await server.stop()
   })
 
@@ -218,7 +218,7 @@ describe("POST /provision/claim", () => {
 
     const failed = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_bad" })
+      body: JSON.stringify({ code: "qm_clm_bad" })
     })
     expect(failed.status).toBe(401)
     expect((await failed.json()) as { message: string }).toEqual({
@@ -229,10 +229,10 @@ describe("POST /provision/claim", () => {
 
     const retried = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_good" })
+      body: JSON.stringify({ code: "qm_clm_good" })
     })
     expect(retried.status).toBe(200)
-    expect((await store.load())?.token).toBe("qmd_secret")
+    expect((await store.load())?.token).toBe("qm_dsk_secret")
     await server.stop()
   })
 
@@ -243,7 +243,7 @@ describe("POST /provision/claim", () => {
 
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y" })
+      body: JSON.stringify({ code: "qm_clm_x.y" })
     })
     expect(response.status).toBe(502)
     expect(server.state).toBe("serving")
@@ -256,7 +256,7 @@ describe("POST /provision/claim", () => {
 
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y" })
+      body: JSON.stringify({ code: "qm_clm_x.y" })
     })
     expect(response.status).toBe(502)
     expect((await response.json()) as { message: string }).toEqual({
@@ -275,7 +275,7 @@ describe("POST /provision/claim", () => {
 
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y" })
+      body: JSON.stringify({ code: "qm_clm_x.y" })
     })
     expect(response.status).toBe(500)
     expect(server.state).toBe("serving")
@@ -339,7 +339,7 @@ describe("ProvisioningServer home network onboarding", () => {
 
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", name: "kitchen", ...network })
+      body: JSON.stringify({ code: "qm_clm_x.y", name: "kitchen", ...network })
     })
     expect(response.status).toBe(202)
     expect((await response.json()) as Record<string, unknown>).toEqual({ status: "joining" })
@@ -347,8 +347,8 @@ describe("ProvisioningServer home network onboarding", () => {
     await waitFor(() => provisioned)
     expect(order).toEqual(["ap-start", "ap-stop", "join", "claim"])
     expect(homeNetwork.joined).toEqual([network])
-    expect(exchange).toHaveBeenCalledWith({ code: "qmc_x.y", name: "kitchen" })
-    expect((await store.load())?.token).toBe("qmd_secret")
+    expect(exchange).toHaveBeenCalledWith({ code: "qm_clm_x.y", name: "kitchen" })
+    expect((await store.load())?.token).toBe("qm_dsk_secret")
     expect(server.state).toBe("provisioned")
     await expect(fetch(`${url}/provision/info`)).rejects.toThrow()
   })
@@ -366,7 +366,7 @@ describe("ProvisioningServer home network onboarding", () => {
 
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", ...network })
+      body: JSON.stringify({ code: "qm_clm_x.y", ...network })
     })
     expect(response.status).toBe(202)
 
@@ -392,7 +392,7 @@ describe("ProvisioningServer home network onboarding", () => {
 
     await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", ...network })
+      body: JSON.stringify({ code: "qm_clm_x.y", ...network })
     })
 
     await waitFor(() => server.state === "serving")
@@ -419,13 +419,13 @@ describe("ProvisioningServer home network onboarding", () => {
 
     await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", ...network })
+      body: JSON.stringify({ code: "qm_clm_x.y", ...network })
     })
 
     await waitFor(() => errors.length > 0)
     expect(errors[0]?.message).toBe("connect failed")
     expect(server.state).toBe("provisioned")
-    expect((await store.load())?.token).toBe("qmd_secret")
+    expect((await store.load())?.token).toBe("qm_dsk_secret")
     expect(homeNetwork.forgotten).toBe(0)
   })
 
@@ -454,7 +454,7 @@ describe("ProvisioningServer home network onboarding", () => {
 
     await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", ...network })
+      body: JSON.stringify({ code: "qm_clm_x.y", ...network })
     })
 
     await waitFor(() => errors.length >= 3)
@@ -470,7 +470,7 @@ describe("ProvisioningServer home network onboarding", () => {
     const { server, url } = await startServer()
     const response = await fetch(`${url}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y", ...network })
+      body: JSON.stringify({ code: "qm_clm_x.y", ...network })
     })
     expect(response.status).toBe(501)
     expect(server.state).toBe("serving")
@@ -482,7 +482,7 @@ describe("ProvisioningServer home network onboarding", () => {
     for (const extra of [{ ssid: "home" }, { passphrase: "x" }, { ssid: "", passphrase: "x" }]) {
       const response = await fetch(`${url}/provision/claim`, {
         method: "POST",
-        body: JSON.stringify({ code: "qmc_x.y", ...extra })
+        body: JSON.stringify({ code: "qm_clm_x.y", ...extra })
       })
       expect(response.status).toBe(400)
     }

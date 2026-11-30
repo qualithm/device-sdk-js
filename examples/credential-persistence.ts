@@ -35,7 +35,7 @@ async function main(): Promise<void> {
       teamId: "team-1",
       scopeId: "scope-1",
       kind: "token",
-      token: "qmd_persisted",
+      token: "qm_dsk_persisted",
       issuedAt: new Date().toISOString()
     }
     await store.save(credential)

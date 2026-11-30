@@ -30,7 +30,7 @@ const credential: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_secret",
+  token: "qm_dsk_secret",
   issuedAt: "2026-01-01T00:00:00.000Z",
   broker: { host: "gw.test-sg-sin-a.example.com", port: 8883 }
 }
