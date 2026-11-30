@@ -42,7 +42,7 @@ async function main(): Promise<void> {
   // 2. Claiming against an unreachable endpoint → ClaimError.
   console.log("\n--- Unreachable provisioning endpoint ---")
   try {
-    await claimDevice("https://invalid.invalid", { code: "qmc_bad" })
+    await claimDevice("https://invalid.invalid", { code: "qm_clm_bad" })
   } catch (error) {
     if (ClaimError.isError(error)) {
       console.log(`  ClaimError: ${error.message}`)

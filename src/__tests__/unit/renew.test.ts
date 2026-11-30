@@ -17,7 +17,7 @@ const token: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_old",
+  token: "qm_dsk_old",
   issuedAt: "2026-01-01T00:00:00.000Z",
   expiresAt: "2026-01-31T00:00:00.000Z"
 }
@@ -103,7 +103,7 @@ describe("renewCredential (token)", () => {
     const fetchMock = vi.fn(async () =>
       Promise.resolve(
         respond(201, {
-          data: { secret: "qmd_new", credential: { expiresAt: "2026-03-02T00:00:00.000Z" } }
+          data: { secret: "qm_dsk_new", credential: { expiresAt: "2026-03-02T00:00:00.000Z" } }
         })
       )
     )
@@ -114,7 +114,7 @@ describe("renewCredential (token)", () => {
     )
 
     expect(renewed).toMatchObject({
-      token: "qmd_new",
+      token: "qm_dsk_new",
       issuedAt: "2026-01-21T00:00:00.000Z",
       expiresAt: "2026-03-02T00:00:00.000Z",
       deviceId: "dev_1"
@@ -125,7 +125,7 @@ describe("renewCredential (token)", () => {
     expect(init.body).toBeUndefined()
     expect(init.headers).toEqual({
       "content-type": "application/json",
-      authorization: `Basic ${btoa("dev_1:qmd_old")}`
+      authorization: `Basic ${btoa("dev_1:qm_dsk_old")}`
     })
   })
 
@@ -134,7 +134,7 @@ describe("renewCredential (token)", () => {
       Promise.resolve(
         respond(201, {
           data: {
-            secret: "qmd_new",
+            secret: "qm_dsk_new",
             broker: { host: "gw.sg-sin-a.qualithm.com", port: 8883 },
             apiUrl: "https://api.sg-sin-a.qualithm.com"
           }
@@ -149,7 +149,7 @@ describe("renewCredential (token)", () => {
     })
 
     expect(renewed).toMatchObject({
-      token: "qmd_new",
+      token: "qm_dsk_new",
       broker: { host: "gw.sg-sin-a.qualithm.com", port: 8883 },
       apiUrl: "https://api.sg-sin-a.qualithm.com"
     })
@@ -157,7 +157,7 @@ describe("renewCredential (token)", () => {
 
   it("keeps the stored broker and API URL when the renewal names none", async () => {
     vi.stubGlobal("fetch", async () =>
-      Promise.resolve(respond(201, { data: { secret: "qmd_new" } }))
+      Promise.resolve(respond(201, { data: { secret: "qm_dsk_new" } }))
     )
     const stored: DeviceCredential = {
       ...token,

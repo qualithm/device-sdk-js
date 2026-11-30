@@ -17,7 +17,7 @@ const sampleCredential: DeviceCredential = {
   teamId: "team-1",
   scopeId: "scope-1",
   kind: "token",
-  token: "qmd_0123456789abcdef0123456789abcdef",
+  token: "qm_dsk_0123456789abcdef0123456789abcdef",
   issuedAt: "2026-01-01T00:00:00.000Z"
 }
 const sampleSerialized = JSON.stringify(sampleCredential)

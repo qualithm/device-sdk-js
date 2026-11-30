@@ -37,12 +37,12 @@ try {
     teamId: "t",
     scopeId: "s",
     kind: "token",
-    token: "qmd_smoke",
+    token: "qm_dsk_smoke",
     issuedAt: new Date().toISOString()
   };
   await store.save(credential);
   const loaded = await store.load();
-  if (loaded && loaded.token === "qmd_smoke") {
+  if (loaded && loaded.token === "qm_dsk_smoke") {
     passed++;
   } else {
     failed++;

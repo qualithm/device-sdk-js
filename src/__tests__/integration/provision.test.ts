@@ -18,20 +18,20 @@ describe("provisioning integration", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse({
         success: true,
-        data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qmd_x" }
+        data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qm_dsk_x" }
       })
     )
     const store = createMemoryCredentialStore()
 
     // First boot: nothing stored → claim and persist.
     expect(await store.load()).toBeNull()
-    const credential = await claimDevice("https://api.example.com", { code: "qmc_x.y" })
+    const credential = await claimDevice("https://api.example.com", { code: "qm_clm_x.y" })
     await store.save(credential)
 
     // Simulated restart: the stored credential is reused, no re-claim.
     const reloaded = await store.load()
     expect(reloaded?.deviceId).toBe("d")
-    expect(reloaded?.token).toBe("qmd_x")
+    expect(reloaded?.token).toBe("qm_dsk_x")
     expect(reloaded?.kind).toBe("token")
   })
 })

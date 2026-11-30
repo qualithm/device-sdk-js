@@ -48,7 +48,7 @@ const tokenCredential: DeviceCredential = {
   teamId: "t",
   scopeId: "s",
   kind: "token",
-  token: "qmd_secret",
+  token: "qm_dsk_secret",
   issuedAt: "2026-01-01T00:00:00.000Z"
 }
 
@@ -147,8 +147,8 @@ describe("Device connect (token)", () => {
 
   it("reaches connected and exposes identity", () => {
     expect(device.connectionState).toBe("connected")
-    expect(device.identity?.token).toBe("qmd_secret")
-    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qmd_secret" })
+    expect(device.identity?.token).toBe("qm_dsk_secret")
+    expect(vi.mocked(connect).mock.calls[0]?.[0]).toMatchObject({ password: "qm_dsk_secret" })
   })
 
   describe("failed PUBACK", () => {
@@ -555,7 +555,7 @@ describe("Device errors", () => {
       new Response(
         JSON.stringify({
           success: true,
-          data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qmd_n" }
+          data: { deviceId: "d", scopeId: "s", teamId: "t", secret: "qm_dsk_n" }
         }),
         { status: 200, headers: { "content-type": "application/json" } }
       )
@@ -564,7 +564,7 @@ describe("Device errors", () => {
       capabilities: [{ key: "power", type: "onoff" }],
       provisioningUrl: "https://api.example.com",
       broker: { host: "gw.example.com" },
-      claimCode: "qmc_x.y",
+      claimCode: "qm_clm_x.y",
       name: "dev",
       store: createMemoryCredentialStore()
     })
@@ -606,7 +606,7 @@ describe("Device soft-AP provisioning", () => {
     }
     const response = await fetch(`http://127.0.0.1:${String(address.port)}/provision/claim`, {
       method: "POST",
-      body: JSON.stringify({ code: "qmc_x.y" })
+      body: JSON.stringify({ code: "qm_clm_x.y" })
     })
     expect(response.status).toBe(200)
 
@@ -679,7 +679,7 @@ describe("Device with a claimed broker", () => {
             deviceId: "d",
             scopeId: "s",
             teamId: "t",
-            secret: "qmd_n",
+            secret: "qm_dsk_n",
             broker: { host: "gw.test-sg-sin-a.qualithm.com", port: 8883 }
           }
         }),
@@ -690,7 +690,7 @@ describe("Device with a claimed broker", () => {
     const device = new Device({
       capabilities: [{ key: "power", type: "onoff" }],
       provisioningUrl: "https://api.test.qualithm.com",
-      claimCode: "qmc_x.y",
+      claimCode: "qm_clm_x.y",
       store
     })
 
@@ -715,7 +715,7 @@ describe("Device with a claimed broker", () => {
             deviceId: "d",
             scopeId: "s",
             teamId: "t",
-            secret: "qmd_n",
+            secret: "qm_dsk_n",
             broker: { host: "gw.test-sg-sin-a.qualithm.com", port: 8883 },
             apiUrl: "https://api.test-sg-sin-a.qualithm.com"
           }
@@ -727,7 +727,7 @@ describe("Device with a claimed broker", () => {
     const device = new Device({
       capabilities: [{ key: "power", type: "onoff" }],
       provisioningUrl: "https://api.test.qualithm.com",
-      claimCode: "qmc_x.y",
+      claimCode: "qm_clm_x.y",
       store
     })
 
