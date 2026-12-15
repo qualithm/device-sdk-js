@@ -441,3 +441,109 @@ describe("Device credential renewal", () => {
     await device.disconnect()
   })
 })
+
+describe("Device renewal across a redirect", () => {
+  const enrolled = { host: "gw.sg-sin-a.example.com", port: 8883 }
+  const home = { host: "gw.de-fra-a.example.com", port: 8884 }
+
+  /** Hold the renewal's response until the test releases it. */
+  const heldRenewal = (body: () => Response): { release: () => void } => {
+    let release = (): void => undefined
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Promise<Response>((resolve) => {
+            release = () => {
+              resolve(body())
+            }
+          })
+      )
+    )
+    return {
+      release: () => {
+        release()
+      }
+    }
+  }
+
+  const redirect = (client: FakeMqttClient): void => {
+    client.emit("packetreceive", {
+      cmd: "connack",
+      reasonCode: 0x9d,
+      properties: { serverReference: `${home.host}:${String(home.port)}` }
+    })
+  }
+
+  it("keeps a redirect saved during a renewal whose response names no gateway", async () => {
+    const held = heldRenewal(() => renewedBody("qm_dsk_new", Date.now()))
+    const store = await seeded({ ...credential, broker: enrolled })
+    const device = newDevice(store)
+    const client = new FakeMqttClient()
+    await connectWith(device, client)
+
+    await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
+    redirect(client)
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await store.load())?.broker).toEqual(home)
+    held.release()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(await store.load()).toMatchObject({ token: "qm_dsk_new", broker: home })
+    expect(device.identity?.broker).toEqual(home)
+    await device.disconnect()
+  })
+
+  it("takes the gateway a renewal's response names over a redirect", async () => {
+    const named = { host: "gw.us-nyc-a.example.com", port: 8883 }
+    const held = heldRenewal(
+      () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              secret: "qm_dsk_new",
+              credential: { expiresAt: new Date(Date.now() + 30 * DAY_MS).toISOString() },
+              broker: named
+            }
+          }),
+          { status: 201 }
+        )
+    )
+    const store = await seeded({ ...credential, broker: enrolled })
+    const device = newDevice(store)
+    const client = new FakeMqttClient()
+    await connectWith(device, client)
+
+    await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
+    redirect(client)
+    await vi.advanceTimersByTimeAsync(0)
+    held.release()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect((await store.load())?.broker).toEqual(named)
+    await device.disconnect()
+  })
+
+  it("keeps the enrolled gateway when neither a redirect nor the response names one", async () => {
+    vi.stubGlobal("fetch", async () => Promise.resolve(renewedBody("qm_dsk_new", Date.now())))
+    const store = await seeded({ ...credential, broker: enrolled })
+    const device = newDevice(store)
+    await connectWith(device, new FakeMqttClient())
+
+    await vi.advanceTimersByTimeAsync(20 * DAY_MS + 1)
+
+    expect(await store.load()).toMatchObject({ token: "qm_dsk_new", broker: enrolled })
+    await device.disconnect()
+  })
+
+  it("keeps the enrolled gateway when a due renewal before connecting names none", async () => {
+    vi.setSystemTime(ISSUED + 25 * DAY_MS)
+    vi.stubGlobal("fetch", async () => Promise.resolve(renewedBody("qm_dsk_new", Date.now())))
+    const store = await seeded({ ...credential, broker: enrolled })
+    const device = newDevice(store)
+    await connectWith(device, new FakeMqttClient())
+
+    expect(await store.load()).toMatchObject({ token: "qm_dsk_new", broker: enrolled })
+    await device.disconnect()
+  })
+})

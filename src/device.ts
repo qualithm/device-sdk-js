@@ -551,15 +551,20 @@ export class Device {
   private async renew(credential: DeviceCredential): Promise<Renewal> {
     let renewed: DeviceCredential
     let fallback: Error | undefined
+    // Renew without the gateway, so a renewal that names none keeps the one current when it
+    // finishes: a redirect may have saved a new one while the request was out.
+    const { broker: _enrolled, ...unrouted } = credential
     try {
-      renewed = await atApiUrl(
+      const fresh = await atApiUrl(
         this.options.provisioningUrl,
         credential,
-        async (baseUrl) => renewCredential(baseUrl, credential),
+        async (baseUrl) => renewCredential(baseUrl, unrouted),
         (missed) => {
           fallback = missed
         }
       )
+      const broker = fresh.broker ?? this.credential?.broker ?? credential.broker
+      renewed = { ...fresh, ...(broker !== undefined && { broker }) }
       await this.store.save(renewed)
     } catch (error) {
       this.renewFailures += 1
