@@ -83,6 +83,20 @@ describe("buildManifest", () => {
   it("rejects a sensor without a metric name", () => {
     expect(() => buildManifest([{ key: "t", type: "sensor", metric: "" }])).toThrow(CapabilityError)
   })
+
+  // The platform keeps the rest of such a manifest, so the device would never learn of it.
+  it("rejects a sensor whose metric name the platform would leave out, naming both", () => {
+    const declare = (metric: string) => () => buildManifest([{ key: "t", type: "sensor", metric }])
+    expect(declare("temp °C")).toThrow(
+      'sensor capability t has an invalid metric name "temp °C": use 1 to 64 letters, digits, "_", "." or "-"'
+    )
+    for (const metric of ["a b", "a/b", "température", "a".repeat(65), "a\n"]) {
+      expect(declare(metric)).toThrow(CapabilityError)
+    }
+    for (const metric of ["temp", "Temp_1.max-5m", "a".repeat(64), "_"]) {
+      expect(declare(metric)).not.toThrow()
+    }
+  })
 })
 
 describe("decodeCommandPayload", () => {
