@@ -19,39 +19,10 @@ describe("trimTrailingSlash", () => {
   })
 })
 
+// What both SDKs accept and ignore is in the wire fixture api-url.json (wire.test.ts).
 describe("parseApiUrl", () => {
-  it.each([
-    ["https://api.sg-sin-a.qualithm.com", "https://api.sg-sin-a.qualithm.com"],
-    ["https://api.sg-sin-a.qualithm.com/", "https://api.sg-sin-a.qualithm.com"],
-    ["https://api.example.com:8443", "https://api.example.com:8443"],
-    ["https://API.Example.com:443/", "https://api.example.com"]
-  ])("reads %s as the origin %s", (value, origin) => {
-    expect(parseApiUrl(value)).toBe(origin)
-  })
-
-  it.each([
-    undefined,
-    null,
-    443,
-    { href: "https://api.example.com" },
-    "",
-    "api.example.com",
-    "not a url",
-    "https://",
-    "http://localhost:3000",
-    "http://api.example.com",
-    "wss://api.example.com",
-    "https://user:secret@api.example.com",
-    "https://user@api.example.com",
-    "https://api.example.com/v1",
-    "https://api.example.com//",
-    "https://api.example.com/?zone=sg-sin-a",
-    "https://api.example.com?",
-    "https://api.example.com/#top",
-    "https://api.example.com#",
-    "https://api.example.com:0"
-  ])("ignores %j", (value) => {
-    expect(parseApiUrl(value)).toBeUndefined()
+  it("ignores a missing value", () => {
+    expect(parseApiUrl(undefined)).toBeUndefined()
   })
 })
 
