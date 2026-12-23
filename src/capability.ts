@@ -72,7 +72,7 @@ export type SensorDeclaration = {
   key: string
   /** Discriminant for a read-only reading. */
   type: "sensor"
-  /** The metric name this sensor reports. */
+  /** The metric name this sensor reports: 1 to 64 ASCII letters, digits, `_`, `.` or `-`. */
   metric: string
   /** Display unit, e.g. `"celsius"`. */
   unit?: string
@@ -113,6 +113,9 @@ export type CommandPayload = { kind: "trigger" } | { kind: "value"; value: JsonV
 
 /** A capability key has to survive an MQTT topic level unescaped. */
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i
+
+/** The metric names the platform stores; it leaves out a sensor declared with any other. */
+const METRIC_NAME_PATTERN = /^[a-zA-Z0-9_.-]{1,64}$/
 
 const textDecoder = new TextDecoder()
 
@@ -193,6 +196,11 @@ function buildConfig(
       const { metric } = fields
       if (typeof metric !== "string" || metric === "") {
         throw new CapabilityError(`sensor capability ${key} has no metric name: set metric`)
+      }
+      if (!METRIC_NAME_PATTERN.test(metric)) {
+        throw new CapabilityError(
+          `sensor capability ${key} has an invalid metric name ${JSON.stringify(metric)}: use 1 to 64 letters, digits, "_", "." or "-"`
+        )
       }
       return { metric, ...optionalUnit(key, fields) }
     }
