@@ -25,6 +25,7 @@ import { CapabilityError, ClaimError, EnrollError, RenewalError } from "../../er
 import { renewCredential } from "../../renew.js"
 import { createFileCredentialStore } from "../../store.js"
 import type { DeviceCredential } from "../../types.js"
+import { parseApiUrl } from "../../url.js"
 
 x509.cryptoProvider.set(crypto)
 
@@ -94,7 +95,7 @@ describe("wire: enroll", () => {
   type Fixture = {
     claimed: DeviceCredential
     authorization: string
-    cases: { description: string; status: number; body: unknown; broker: unknown }[]
+    cases: { description: string; status: number; body: unknown; broker: unknown; apiUrl: string }[]
     errors: ErrorCase[]
   }
   const fixture = wire("enroll") as Fixture
@@ -111,6 +112,7 @@ describe("wire: enroll", () => {
       expect(credential.caCertificatePem).toBe("ca-pem")
       expect(credential.token).toBeUndefined()
       expect(credential.broker).toEqual(c.broker)
+      expect(credential.apiUrl).toBe(c.apiUrl)
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
       expect(url).toBe("https://api.example.com/v1/provision/credentials/cert")
       expect((init.headers as Record<string, string>).authorization).toBe(fixture.authorization)
@@ -172,6 +174,23 @@ describe("wire: broker", () => {
   for (const value of fixture.invalid) {
     it(`ignores ${JSON.stringify(value)}`, () => {
       expect(parseBroker(value)).toBeUndefined()
+    })
+  }
+})
+
+describe("wire: API URL", () => {
+  type Fixture = { valid: { value: unknown; apiUrl: string }[]; invalid: unknown[] }
+  const fixture = wire("api-url") as Fixture
+
+  for (const c of fixture.valid) {
+    it(`reads ${JSON.stringify(c.value)}`, () => {
+      expect(parseApiUrl(c.value)).toBe(c.apiUrl)
+    })
+  }
+
+  for (const value of fixture.invalid) {
+    it(`ignores ${JSON.stringify(value)}`, () => {
+      expect(parseApiUrl(value)).toBeUndefined()
     })
   }
 })
@@ -310,7 +329,8 @@ describe("wire: renew", () => {
       caCertificatePem: "ca-pem",
       issuedAt: RENEWED_AT,
       expiresAt: "2026-03-02T00:00:00.000Z",
-      broker: { host: "gw.sg-sin-a.qualithm.com", port: 8883 }
+      broker: { host: "gw.sg-sin-a.qualithm.com", port: 8883 },
+      apiUrl: "https://api.sg-sin-a.qualithm.com"
     })
   })
 
