@@ -19,8 +19,8 @@ export function trimTrailingSlash(value: string): string {
 /**
  * Read the `apiUrl` a provisioning response carries: the base URL of the device's zone API. The
  * device sends its credential there, so only an https origin is accepted, with no userinfo, path,
- * query or fragment, and not port 0. Anything else, a local `http` URL included, is ignored like a
- * missing value.
+ * query or fragment, and neither port 0 nor an IPv6 address. Anything else, a local `http` URL
+ * included, is ignored like a missing value.
  *
  * @param value - The response's `data.apiUrl`
  * @returns The origin, `https://host[:port]`, or `undefined` when absent or not an https origin
@@ -36,7 +36,12 @@ export function parseApiUrl(value: unknown): string | undefined {
     return undefined
   }
   // The serialized URL shows any userinfo, path, query or fragment, even an empty `?` or `#`.
-  if (url.protocol !== "https:" || url.href !== `${url.origin}/` || url.port === "0") {
+  if (
+    url.protocol !== "https:" ||
+    url.href !== `${url.origin}/` ||
+    url.port === "0" ||
+    url.hostname.startsWith("[")
+  ) {
     return undefined
   }
   return url.origin
