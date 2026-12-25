@@ -12,6 +12,17 @@ auto-reconnecting MQTT-over-TLS session — on Node, Bun, and Deno.
 to the device can read it. Don't deploy a device built on this SDK until it supports protected
 credential storage.
 
+<!-- hub:about:start -->
+
+[Qualithm](https://qualithm.com) connects what you build, secures it and keeps it running, from
+prototype to production. To build with it, start from the [docs](https://docs.qualithm.com).
+
+<!-- hub:about:end -->
+
+<!-- hub:claims:start -->
+
+<!-- hub:claims:end -->
+
 ## Features
 
 - **One-call `connect()`** — claim a device, persist its credential, and open an MQTT-over-TLS
@@ -288,6 +299,20 @@ bun run typecheck
 bun run bench
 ```
 
+## Support
+
+<!-- hub:support:start -->
+
+For help, email [support@qualithm.com](mailto:support@qualithm.com). Report a vulnerability
+privately, with
+[the report form](https://github.com/qualithm/device-sdk-js/security/advisories/new).
+
+<!-- hub:support:end -->
+
 ## License
 
 Apache-2.0
+
+<!-- hub:licence:start -->
+
+<!-- hub:licence:end -->
