@@ -173,7 +173,8 @@ await device.connect() // publishes the manifest and subscribes command/#
 
 A command arrives on `command/<key>` with a JSON object payload — `{"value": ...}`, or `{}` for a
 trigger. A malformed payload or a value that does not fit the declared capability is reported
-through `onError` and never reaches the handler. To change the capability set at runtime, call
+through `onError` and never reaches the handler. The SDK acknowledges each command, and handles one
+that comes again after a dropped connection only once. To change the capability set at runtime, call
 `device.declareCapabilities([...])` again.
 
 ### Soft-AP provisioning

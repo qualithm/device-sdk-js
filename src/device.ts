@@ -14,6 +14,7 @@ import {
   type IClientOptions,
   type IClientPublishOptions,
   type IClientSubscribeOptions,
+  type IPublishPacket,
   type MqttClient
 } from "mqtt"
 
@@ -71,6 +72,10 @@ const RENEW_RETRY_CAP_MS = 3_600_000
 const MAX_TIMER_MS = 2_147_483_647
 /** User property naming one message across its re-publishes, for gateway dedup. */
 const MSG_ID_PROPERTY = "msg-id"
+/** The user property that names a command. */
+const COMMAND_ID_PROPERTY = "command-id"
+/** Command ids kept to drop a repeat: more than the platform has in retry for one device. */
+const COMMANDS_KEPT = 16
 
 /**
  * Refuse a topic the gateway doesn't accept a publish on: anything but
@@ -260,6 +265,8 @@ export class Device {
   private readonly messageListeners = new Set<MessageListener>()
   private readonly errorListeners = new Set<ErrorListener>()
   private readonly commandHandlers = new Map<string, CommandHandler>()
+  /** The ids of the last commands received, oldest first, kept across reconnects. */
+  private readonly receivedCommands = new Set<string>()
   private declaredCapabilities = new Map<string, CapabilityDeclaration>()
   private manifestJson: string | null = null
   private commandSubscribed = false
@@ -743,8 +750,11 @@ export class Device {
         this.setState("reconnecting")
       }
     })
-    client.on("message", (topic, payload) => {
+    client.on("message", (topic, payload, packet) => {
       if (topic.startsWith(COMMAND_TOPIC_PREFIX)) {
+        if (this.isRepeatedCommand(packet)) {
+          return
+        }
         this.dispatchCommand(topic, payload)
       }
       this.emitMessage(topic, payload)
@@ -827,8 +837,31 @@ export class Device {
     if (this.commandSubscribed || this.commandHandlers.size === 0 || this.state !== "connected") {
       return
     }
-    await this.subscribe(COMMAND_TOPIC_FILTER)
+    // At QoS 1 the client acknowledges each command, so the platform knows it arrived.
+    await this.subscribe(COMMAND_TOPIC_FILTER, { qos: 1 })
     this.commandSubscribed = true
+  }
+
+  /**
+   * Whether a command has already been received, remembering it if not. The platform sends a command
+   * again on a new connection when it saw no acknowledgement, under the same `command-id`.
+   */
+  private isRepeatedCommand(packet: IPublishPacket | undefined): boolean {
+    const id = packet?.properties?.userProperties?.[COMMAND_ID_PROPERTY]
+    if (typeof id !== "string") {
+      return false
+    }
+    if (this.receivedCommands.has(id)) {
+      return true
+    }
+    this.receivedCommands.add(id)
+    for (const oldest of this.receivedCommands) {
+      if (this.receivedCommands.size <= COMMANDS_KEPT) {
+        break
+      }
+      this.receivedCommands.delete(oldest)
+    }
+    return false
   }
 
   /**
