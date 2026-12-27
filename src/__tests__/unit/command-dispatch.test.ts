@@ -13,14 +13,14 @@ vi.mock("mqtt", () => ({ connect: vi.fn() }))
 class FakeMqttClient extends EventEmitter {
   options: { reconnectPeriod?: number } = {}
   publishCalls: { topic: string; message: unknown }[] = []
-  subscribeCalls: { topic: string | string[] }[] = []
+  subscribeCalls: { topic: string | string[]; opts: unknown }[] = []
   ended = false
   publish(topic: string, message: unknown, _opts: unknown, cb: (error?: Error) => void): void {
     this.publishCalls.push({ topic, message })
     cb()
   }
-  subscribe(topic: string | string[], _opts: unknown, cb: (error: Error | null) => void): void {
-    this.subscribeCalls.push({ topic })
+  subscribe(topic: string | string[], opts: unknown, cb: (error: Error | null) => void): void {
+    this.subscribeCalls.push({ topic, opts })
     cb(null)
   }
   end(_force: boolean, _opts: unknown, cb: () => void): void {
@@ -63,8 +63,16 @@ const newDevice = async (
   return { device, client }
 }
 
-const sendCommand = (client: FakeMqttClient, key: string, payload: string): void => {
-  client.emit("message", `command/${key}`, new TextEncoder().encode(payload))
+const sendCommand = (
+  client: FakeMqttClient,
+  key: string,
+  payload: string,
+  commandId?: string
+): void => {
+  const packet = {
+    properties: commandId === undefined ? {} : { userProperties: { "command-id": commandId } }
+  }
+  client.emit("message", `command/${key}`, new TextEncoder().encode(payload), packet)
 }
 
 afterEach(() => {
@@ -156,7 +164,7 @@ describe("command dispatch", () => {
 
     device.onCommand("reboot", () => undefined)
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(client.subscribeCalls).toEqual([{ topic: "command/#" }])
+    expect(client.subscribeCalls).toEqual([{ topic: "command/#", opts: { qos: 1 } }])
   })
 
   it("does not subscribe command/# without a registered handler", async () => {
@@ -172,6 +180,41 @@ describe("command dispatch", () => {
     })
     sendCommand(client, "power", '{"value":true}')
     expect(received).toEqual([true])
+  })
+
+  it("handles a command once when it comes again, however many came between up to 16", async () => {
+    const { device, client } = await newDevice()
+    const handled: unknown[] = []
+    const messages: string[] = []
+    device.onCommand<number>("power", (value) => handled.push(value))
+    device.onMessage((topic) => messages.push(topic))
+
+    sendCommand(client, "power", '{"value":true}', "cmd_1")
+    // The client reconnects, and the platform, which saw no acknowledgement, sends it again.
+    client.emit("close")
+    client.emit("connect")
+    sendCommand(client, "power", '{"value":true}', "cmd_1")
+    expect(handled).toEqual([true])
+    expect(messages).toEqual(["command/power"])
+
+    for (let i = 2; i <= 17; i += 1) {
+      sendCommand(client, "power", '{"value":false}', `cmd_${String(i)}`)
+    }
+    expect(handled).toHaveLength(17)
+    sendCommand(client, "power", '{"value":false}', "cmd_17")
+    expect(handled).toHaveLength(17)
+    // Past the ids it keeps, the oldest is forgotten.
+    sendCommand(client, "power", '{"value":true}', "cmd_1")
+    expect(handled).toHaveLength(18)
+  })
+
+  it("handles every command that has no id", async () => {
+    const { device, client } = await newDevice()
+    const handled: unknown[] = []
+    device.onCommand("reboot", (value) => handled.push(value))
+    sendCommand(client, "reboot", "{}")
+    sendCommand(client, "reboot", "{}")
+    expect(handled).toHaveLength(2)
   })
 
   it("matches the command payload shapes for every commandable type", async () => {
