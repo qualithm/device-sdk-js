@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -50,5 +50,42 @@ describe("file store", () => {
     expect(loaded?.deviceId).toBe(sample.deviceId)
     await store.clear()
     expect(await store.load()).toBeNull()
+  })
+
+  describe.skipIf(process.platform === "win32")("file modes", () => {
+    const modeOf = async (path: string): Promise<number> => (await stat(path)).mode & 0o777
+    let umask: number
+
+    beforeEach(() => {
+      umask = process.umask(0o022)
+    })
+
+    afterEach(() => {
+      process.umask(umask)
+    })
+
+    it("creates the file and its folder for the owner only", async () => {
+      const path = join(dir, "nested", "credential.json")
+      await createFileCredentialStore(path).save(sample)
+      expect(await modeOf(path)).toBe(0o600)
+      expect(await modeOf(join(dir, "nested"))).toBe(0o700)
+    })
+
+    it("limits an existing file to the owner when it loads it", async () => {
+      const path = join(dir, "credential.json")
+      const store = createFileCredentialStore(path)
+      await store.save(sample)
+      await chmod(path, 0o644)
+      expect((await store.load())?.deviceId).toBe(sample.deviceId)
+      expect(await modeOf(path)).toBe(0o600)
+    })
+
+    it("leaves the mode of an existing folder alone", async () => {
+      const folder = join(dir, "shared")
+      await mkdir(folder)
+      await chmod(folder, 0o755)
+      await createFileCredentialStore(join(folder, "credential.json")).save(sample)
+      expect(await modeOf(folder)).toBe(0o755)
+    })
   })
 })
