@@ -4,7 +4,14 @@ import * as x509 from "@peculiar/x509"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { CredentialError, RenewalError } from "../../errors.js"
-import { assertNotExpired, credentialLifetime, renewalTime, renewCredential } from "../../renew.js"
+import {
+  assertNotExpired,
+  credentialLifetime,
+  RENEW_SPREAD_MS,
+  renewalDeadline,
+  renewalTime,
+  renewCredential
+} from "../../renew.js"
 import type { DeviceCredential } from "../../types.js"
 
 x509.cryptoProvider.set(crypto)
@@ -59,8 +66,32 @@ afterEach(() => {
 })
 
 describe("renewal timing", () => {
-  it("renews a token two thirds of the way through its lifetime", () => {
-    expect(new Date(renewalTime(token) ?? 0).toISOString()).toBe("2026-01-21T00:00:00.000Z")
+  const day = 86_400_000
+
+  it("renews once a credential is a day old, plus its own share of three hours", () => {
+    const issued = Date.parse(token.issuedAt)
+    const waits = Array.from({ length: 200 }, (_, n) => {
+      const due = renewalTime({ ...token, deviceId: `dev_${String(n)}` }) ?? 0
+      return due - issued - day
+    })
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(...waits)).toBeLessThan(RENEW_SPREAD_MS)
+    // Spread over the three hours, not bunched: each hour gets a fair part of the fleet.
+    for (const hour of [0, 1, 2]) {
+      const share = waits.filter((wait) => Math.floor(wait / 3_600_000) === hour)
+      expect(share.length).toBeGreaterThan(40)
+    }
+    // The same each time it is asked, so a timer that re-arms never moves it.
+    expect(renewalTime(token)).toBe(renewalTime({ ...token }))
+  })
+
+  it("renews a shorter credential two thirds of the way through its lifetime", () => {
+    const hourLong = { ...token, expiresAt: "2026-01-01T01:00:00.000Z" }
+    expect(new Date(renewalTime(hourLong) ?? 0).toISOString()).toBe("2026-01-01T00:40:00.000Z")
+  })
+
+  it("can't put off renewing past two thirds of the lifetime", () => {
+    expect(new Date(renewalDeadline(token) ?? 0).toISOString()).toBe("2026-01-21T00:00:00.000Z")
   })
 
   it("never renews a credential without an expiry", () => {
@@ -74,7 +105,9 @@ describe("renewal timing", () => {
       new Date("2026-01-01T00:00:00Z"),
       new Date("2026-01-31T00:00:00Z")
     )
-    expect(new Date(renewalTime(credential) ?? 0).toISOString()).toBe("2026-01-21T00:00:00.000Z")
+    expect(new Date(renewalDeadline(credential) ?? 0).toISOString()).toBe(
+      "2026-01-21T00:00:00.000Z"
+    )
   })
 
   it("gives an unreadable certificate no lifetime", () => {

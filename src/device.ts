@@ -37,7 +37,14 @@ import {
   TopicError
 } from "./errors.js"
 import { ProvisioningServer, type ProvisioningServerOptions } from "./provision-server.js"
-import { assertNotExpired, renewalTime, renewCredential } from "./renew.js"
+import {
+  assertNotExpired,
+  RENEW_SPREAD_MS,
+  renewalDeadline,
+  renewalTime,
+  renewCredential,
+  sameSecret
+} from "./renew.js"
 import { createFileCredentialStore } from "./store.js"
 import type {
   BrokerEndpoint,
@@ -68,6 +75,8 @@ const PUBLISH_RETRY_CAP_MS = 10_000
 const RENEW_RETRY_BASE_MS = 60_000
 /** The largest wait before retrying a failed renewal, in milliseconds. */
 const RENEW_RETRY_CAP_MS = 3_600_000
+/** The CONNACK reasons that can mean the credential is wrong: a bad password, or not authorized. */
+const CREDENTIAL_REASON_CODES = new Set<unknown>([0x86, 0x87])
 /** The longest delay `setTimeout` accepts; a later renewal is re-armed when it fires. */
 const MAX_TIMER_MS = 2_147_483_647
 /** User property naming one message across its re-publishes, for gateway dedup. */
@@ -116,6 +125,13 @@ const withMsgId = (options: IClientPublishOptions): IClientPublishOptions => {
     }
   }
 }
+
+/**
+ * The other credential after a renewal, until the gateway accepts one of the two. `tried` is false
+ * while it is the replaced one, and true once the device has gone back to that and this is the
+ * renewed one.
+ */
+type Standby = { credential: DeviceCredential; tried: boolean }
 
 /** How one renewal attempt ended. */
 type Renewal = { ok: true; credential: DeviceCredential } | { ok: false; error: Error }
@@ -196,6 +212,22 @@ const planLimitMessage = (packet: unknown): string | undefined => {
   }
   const reason = properties?.reasonString
   return typeof reason === "string" && reason !== "" ? reason : PLAN_LIMIT_DEFAULT_MESSAGE
+}
+
+/** Whether this is a CONNACK that refuses the device, perhaps for its credential. */
+const isCredentialRefusal = (packet: unknown): boolean => {
+  const { cmd, reasonCode } = (packet ?? {}) as { cmd?: unknown; reasonCode?: unknown }
+  return cmd === "connack" && CREDENTIAL_REASON_CODES.has(reasonCode)
+}
+
+/**
+ * How long to wait before renewing `credential`, due at `due`. One already overdue, as after an
+ * outage, waits a random share of {@link RENEW_SPREAD_MS}, but never past its deadline.
+ */
+const renewalWait = (credential: DeviceCredential, due: number): number => {
+  const now = Date.now()
+  const left = (renewalDeadline(credential) ?? due) - now
+  return due > now ? due - now : Math.min(left, Math.random() * RENEW_SPREAD_MS)
 }
 
 /** The gateway a refusing CONNACK sends the device to, if it names one. */
@@ -291,6 +323,7 @@ export class Device {
   private maxEventBytes: number | null = null
   private renewTimer: ReturnType<typeof setTimeout> | null = null
   private renewFailures = 0
+  private standby: Standby | null = null
 
   constructor(options: DeviceOptions) {
     this.options = options
@@ -419,8 +452,10 @@ export class Device {
   async connect(): Promise<void> {
     const stored = await this.provision()
     assertNotExpired(stored)
-    const due = renewalTime(stored)
-    const renewal = due !== undefined && due <= Date.now() ? await this.renew(stored) : undefined
+    // With time left, connecting comes first: after an outage, a fleet would renew all at once.
+    const deadline = renewalDeadline(stored)
+    const renewal =
+      deadline !== undefined && deadline <= Date.now() ? await this.renew(stored) : undefined
     const credential = renewal?.ok === true ? renewal.credential : stored
     this.credential = credential
     await this.openConnection(credential)
@@ -547,8 +582,9 @@ export class Device {
   }
 
   /**
-   * Renew `credential` at its zone's API URL, store the new one, then switch
-   * to it. The old one stays in use, and stored, until the new one is saved.
+   * Renew `credential` at its zone's API URL, store the new one and read it back, then switch
+   * to it. The old one stays in use, and stored, until the new one is saved. It is kept in memory
+   * until the gateway accepts one of them, in case the new one is refused.
    * A failure is reported through `onError` and retried later. No response
    * or a server error (5xx) from the API URL is reported too, once
    * `provisioningUrl` has renewed it and the new credential is saved.
@@ -572,7 +608,7 @@ export class Device {
       )
       const broker = fresh.broker ?? this.credential?.broker ?? credential.broker
       renewed = { ...fresh, ...(broker !== undefined && { broker }) }
-      await this.store.save(renewed)
+      await this.saveRenewed(renewed, credential)
     } catch (error) {
       this.renewFailures += 1
       const failure = asError(error)
@@ -580,6 +616,7 @@ export class Device {
       return { ok: false, error: failure }
     }
     this.renewFailures = 0
+    this.standby = { credential, tried: false }
     this.credential = renewed
     const { client } = this
     if (client !== null) {
@@ -590,6 +627,57 @@ export class Device {
       this.emitError(fallback)
     }
     return { ok: true, credential: renewed }
+  }
+
+  /**
+   * Store a renewed credential and read it back, so one the store lost or damaged is never used.
+   *
+   * @throws {@link RenewalError} when it doesn't read back; `replaced` is stored again
+   */
+  private async saveRenewed(renewed: DeviceCredential, replaced: DeviceCredential): Promise<void> {
+    await this.store.save(renewed)
+    let cause: unknown
+    try {
+      if (sameSecret(await this.store.load(), renewed)) {
+        return
+      }
+    } catch (error) {
+      cause = error
+    }
+    await this.store.save(this.credential ?? replaced)
+    throw new RenewalError(
+      "the store did not keep the renewed credential: the device stays on the one it has",
+      { cause }
+    )
+  }
+
+  /**
+   * After a refusal, present the other credential of the last renewal: first the replaced one, then
+   * the renewed one again. The gateway may have ended the replaced one already, and can refuse a
+   * device for other reasons, so a refusal alone never discards the renewed one.
+   */
+  private presentStandby(client: MqttClient): void {
+    const { credential, standby } = this
+    if (credential === null || standby === null) {
+      return
+    }
+    const { broker } = credential
+    this.credential = { ...standby.credential, ...(broker !== undefined && { broker }) }
+    this.standby = standby.tried ? null : { credential, tried: true }
+    Object.assign(client.options, this.credentialOptions(this.credential))
+  }
+
+  /** The gateway accepted a credential: store it if it is the replaced one, and renew it later. */
+  private settleStandby(): void {
+    const { credential, standby } = this
+    this.standby = null
+    if (credential === null || standby?.tried !== true) {
+      return
+    }
+    void this.store.save(credential).catch((error: unknown) => {
+      this.emitError(asError(error))
+    })
+    this.scheduleRenewal()
   }
 
   /** Arm the timer for the next renewal of the current credential, or a retry after a failure. */
@@ -609,7 +697,7 @@ export class Device {
     const wait =
       this.renewFailures > 0
         ? reconnectDelay(this.renewFailures, RENEW_RETRY_BASE_MS, RENEW_RETRY_CAP_MS)
-        : due - Date.now()
+        : renewalWait(credential, due)
     const timer = setTimeout(
       () => {
         void this.onRenewalTimer()
@@ -660,6 +748,11 @@ export class Device {
       this.client = null
       this.setState("idle")
       client.end(true)
+      if (this.standby?.tried === true && !sameSecret(this.credential, credential)) {
+        // Refused with the renewed credential: once more with the one it replaced.
+        await this.openConnection(this.credential ?? credential, redirects)
+        return
+      }
       const saved = this.redirectSave
       if (saved !== null && redirects < MAX_REDIRECTS) {
         this.redirectSave = null
@@ -724,6 +817,9 @@ export class Device {
         this.planLimitRefusal = limited
         this.planLimited = true
       }
+      if (isCredentialRefusal(packet)) {
+        this.presentStandby(client)
+      }
       const port = typeof client.options.port === "number" ? client.options.port : DEFAULT_PORT
       const target = redirectTarget(packet, port)
       if (target !== undefined) {
@@ -732,6 +828,7 @@ export class Device {
     })
     client.on("connect", () => {
       this.planLimitRefusal = undefined
+      this.settleStandby()
       this.setState("connected")
       if (this.hasConnectedOnce) {
         // A reconnect re-declares the manifest; the platform upserts it.
