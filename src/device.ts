@@ -142,6 +142,10 @@ type Standby = { credential: DeviceCredential; tried: boolean }
 /** How one renewal attempt ended. */
 type Renewal = { ok: true; credential: DeviceCredential } | { ok: false; error: Error }
 
+/** Whether a credential's device has asked to come back and the gateway hasn't accepted it since. */
+const isReturning = ({ returnSecret, endedCredential }: DeviceCredential): boolean =>
+  returnSecret !== undefined || endedCredential !== undefined
+
 /** Keep a timer from holding the process open, where the runtime can. */
 const unref = (timer: ReturnType<typeof setTimeout>): void => {
   if (typeof timer === "object" && "unref" in timer) {
@@ -486,7 +490,15 @@ export class Device {
       deadline !== undefined && deadline <= Date.now() ? await this.renew(stored) : undefined
     const credential = renewal?.ok === true ? renewal.credential : stored
     this.credential = credential
-    await this.openOrReturn(credential)
+    try {
+      await this.openOrReturn(credential)
+    } catch (error) {
+      if (this.state === "waiting") {
+        // It can't come back, and nothing is left running: it may be provisioned again.
+        this.setState("idle")
+      }
+      throw error
+    }
     this.scheduleRenewal()
   }
 
@@ -766,17 +778,33 @@ export class Device {
 
   /** Open the session, asking to come back for as long as the credential has ended. */
   private async openOrReturn(credential: DeviceCredential): Promise<void> {
-    this.refused = false
-    try {
-      await this.openConnection(credential)
-    } catch (error) {
-      const current = this.credential ?? credential
-      // The clock alone starts nothing: the gateway was tried, and the platform has the last word.
-      const back = this.mayHaveEnded(current) ? await this.comeBack(current, false) : undefined
-      if (back === undefined) {
-        throw error
+    let failures = 0
+    for (;;) {
+      this.refused = false
+      try {
+        await this.openConnection(this.credential ?? credential)
+        return
+      } catch (error) {
+        const current = this.credential ?? credential
+        // The clock alone starts nothing: the gateway was tried, and the platform has the last word.
+        const back = this.mayHaveEnded(current)
+          ? await this.comeBack(current, isReturning(current))
+          : undefined
+        if (back !== undefined) {
+          continue
+        }
+        // Once it has asked, a failure on the way back never ends the wait: a restart could come days
+        // later, or a new credential take a moment to work.
+        if (this.isSettled() || !isReturning(this.credential ?? credential)) {
+          throw error
+        }
+        failures += 1
+        this.setState("reconnecting")
+        await this.pause(reconnectDelay(failures, RETURN_RETRY_BASE_MS, RETURN_RETRY_CAP_MS))
+        if (this.isSettled()) {
+          throw error
+        }
       }
-      await this.openOrReturn(back)
     }
   }
 
@@ -796,9 +824,13 @@ export class Device {
     this.clearRenewal()
     let asking = credential
     let failures = 0
+    let isKept = true
     try {
       while (!this.isSettled()) {
         let wait: number
+        if (!isKept) {
+          isKept = await this.keep(asking)
+        }
         try {
           const held = asking
           const answer = await atApiUrl(this.options.provisioningUrl, held, async (baseUrl) =>
@@ -813,7 +845,7 @@ export class Device {
           }
           if (answer.secret !== undefined) {
             asking = this.adopt({ ...held, returnSecret: answer.secret })
-            await this.keep(asking)
+            isKept = await this.keep(asking)
           }
           failures = 0
           wait = answer.askAgainMs
@@ -829,6 +861,7 @@ export class Device {
           if (status === 401 && asking.endedCredential !== undefined) {
             // The approval was taken back before its credential was used: ask with the old one.
             asking = this.adopt(asking.endedCredential)
+            isKept = false
             continue
           }
           if (status === 401) {
@@ -919,19 +952,21 @@ export class Device {
   private settleReturn(): void {
     this.refused = false
     const { credential } = this
-    if (credential?.returnSecret === undefined && credential?.endedCredential === undefined) {
+    if (credential === null || !isReturning(credential)) {
       return
     }
     const { returnSecret: _secret, endedCredential: _ended, ...kept } = credential
     void this.keep(this.adopt(kept))
   }
 
-  /** Store a credential, reporting a failure through `onError`. */
-  private async keep(credential: DeviceCredential): Promise<void> {
+  /** Store a credential, reporting a failure through `onError`. Resolves to whether it is stored. */
+  private async keep(credential: DeviceCredential): Promise<boolean> {
     try {
       await this.store.save(credential)
+      return true
     } catch (error) {
       this.emitError(asError(error))
+      return false
     }
   }
 

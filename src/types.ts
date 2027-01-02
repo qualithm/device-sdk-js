@@ -72,8 +72,8 @@ export type DeviceCredential = {
  * `idle` → `provisioning` (first boot only) → `connecting` → `connected`;
  * a dropped link transitions to `reconnecting` until the next `connected`.
  * `waiting` means the credential has ended, and a person on the team must let the device back in.
- * `closed` is terminal: after an explicit {@link Device.disconnect}, or once the credential can't
- * come back.
+ * `closed` is terminal: after an explicit {@link Device.disconnect}, or once a running device's
+ * credential can't come back. A `connect()` that fails leaves the device `idle`.
  */
 export type ConnectionState =
   | "idle"

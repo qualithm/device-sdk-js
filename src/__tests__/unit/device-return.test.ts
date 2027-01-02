@@ -285,6 +285,73 @@ describe("a device whose credential has ended", () => {
     expect(errors.some(({ message }) => message.startsWith("the store did not keep"))).toBe(true)
   })
 
+  it("goes on when the gateway refuses the new credential for a moment", async () => {
+    platform(
+      () => waiting("qm_ret_1"),
+      () => approved("qm_dsk_new"),
+      () => refusal(409)
+    )
+    const { device } = newDevice(await seeded(credential))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(61_000)
+    gateway.accepts = "qm_dsk_new"
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await result).toBe("connected")
+  })
+
+  it("goes on waiting when it restarts while the platform is away", async () => {
+    const asks = platform(
+      offline,
+      () => refusal(503),
+      () => approved("qm_dsk_new")
+    )
+    gateway.accepts = "qm_dsk_new"
+    const { device } = newDevice(await seeded({ ...credential, returnSecret: "qm_ret_1" }))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(400_000)
+    expect(await result).toBe("connected")
+    expect(asks.map(({ body }) => body)).toEqual(Array(3).fill({ secret: "qm_ret_1" }))
+  })
+
+  it("stops going on once it is disconnected", async () => {
+    platform(() => refusal(409))
+    const { device } = newDevice(await seeded({ ...credential, returnSecret: "qm_ret_1" }))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(10)
+    await device.disconnect()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(ConnectionError.isError(await result)).toBe(true)
+    expect(device.connectionState).toBe("closed")
+  })
+
+  it("is idle again once it has waited and can't come back", async () => {
+    platform(
+      () => waiting("qm_ret_1"),
+      () => refusal(401)
+    )
+    const { device } = newDevice(await seeded(credential))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(CredentialError.isError(await result)).toBe(true)
+    expect(device.connectionState).toBe("idle")
+  })
+
+  it("stores its request's secret later when the store was away", async () => {
+    platform(
+      () => waiting("qm_ret_1"),
+      () => waiting()
+    )
+    const store = await seeded(credential)
+    const { save } = store
+    let fails = true
+    store.save = async (next) => (fails ? Promise.reject(new Error("disk full")) : save(next))
+    void outcome(newDevice(store).device.connect())
+    await vi.advanceTimersByTimeAsync(10)
+    fails = false
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect((await store.load())?.returnSecret).toBe("qm_ret_1")
+  })
+
   it("waits even when its request's secret can't be stored", async () => {
     platform(() => waiting("qm_ret_1"))
     const store = await seeded(credential)
