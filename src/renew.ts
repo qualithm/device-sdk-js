@@ -16,8 +16,12 @@ import { trimTrailingSlash } from "./url.js"
 
 x509.cryptoProvider.set(crypto)
 
-/** The share of a credential's lifetime that passes before it is renewed. */
-export const RENEW_AFTER_FRACTION = 2 / 3
+/** How old a credential gets before it is renewed, in milliseconds: a day. */
+export const RENEW_EVERY_MS = 86_400_000
+/** The most added to that, and waited after a late start, so a fleet doesn't renew together. */
+export const RENEW_SPREAD_MS = 10_800_000
+/** The share of a credential's lifetime after which renewing it comes before connecting. */
+export const RENEW_BY_FRACTION = 2 / 3
 
 const PROOF_PREFIX = "qualithm-renew-v1"
 const EC_KEY_ALGORITHM = { name: "ECDSA", namedCurve: "P-256" }
@@ -52,18 +56,48 @@ export const credentialLifetime = (
 }
 
 /**
- * When to renew a credential: once {@link RENEW_AFTER_FRACTION} of its
- * lifetime has passed.
+ * When renewing a credential can't wait any longer: once {@link RENEW_BY_FRACTION} of its
+ * lifetime has passed. A device that starts later than this renews before it connects.
+ *
+ * @returns epoch milliseconds, or `undefined` for a credential that never expires
+ */
+export const renewalDeadline = (credential: DeviceCredential): number | undefined => {
+  const lifetime = credentialLifetime(credential)
+  return lifetime && lifetime.start + (lifetime.end - lifetime.start) * RENEW_BY_FRACTION
+}
+
+/** A credential's own share of {@link RENEW_SPREAD_MS}, the same each time it is asked for. */
+const renewalSpread = ({ deviceId, issuedAt }: DeviceCredential): number => {
+  let share = 0
+  for (const char of deviceId + issuedAt) {
+    share = (share * 31 + char.charCodeAt(0)) % (RENEW_SPREAD_MS / 1000)
+  }
+  return share * 1000
+}
+
+/**
+ * When to renew a credential: once it is {@link RENEW_EVERY_MS} old, plus its own share of
+ * {@link RENEW_SPREAD_MS}, or at its {@link renewalDeadline} when that comes first.
  *
  * @returns epoch milliseconds, or `undefined` for a credential that never expires
  */
 export const renewalTime = (credential: DeviceCredential): number | undefined => {
   const lifetime = credentialLifetime(credential)
-  if (lifetime === undefined) {
+  const deadline = renewalDeadline(credential)
+  if (lifetime === undefined || deadline === undefined) {
     return undefined
   }
-  return lifetime.start + (lifetime.end - lifetime.start) * RENEW_AFTER_FRACTION
+  return Math.min(deadline, lifetime.start + RENEW_EVERY_MS + renewalSpread(credential))
 }
+
+/** Whether two credentials hold the same secret, whichever gateway they name. */
+export const sameSecret = (a: DeviceCredential | null, b: DeviceCredential): boolean =>
+  a !== null &&
+  a.deviceId === b.deviceId &&
+  a.kind === b.kind &&
+  a.token === b.token &&
+  a.privateKeyPem === b.privateKeyPem &&
+  a.certificatePem === b.certificatePem
 
 /**
  * Refuse a credential that has already expired, with what to do about it.
@@ -137,8 +171,8 @@ const post = async (
 
 /**
  * Exchange a credential for a fresh one with the same lifetime. The old
- * credential stays valid until it expires, so a renewal that is interrupted
- * leaves the device working.
+ * credential stays valid until the fresh one is first used, so a renewal that
+ * is interrupted leaves the device working.
  *
  * @param baseUrl - Base URL of the API to renew at. {@link Device} passes the
  *   credential's `apiUrl`, or its `provisioningUrl` when the credential names none. When the
