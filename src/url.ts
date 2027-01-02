@@ -1,4 +1,4 @@
-import { EnrollError, RenewalError } from "./errors.js"
+import { EnrollError, RenewalError, ReturnError } from "./errors.js"
 import type { DeviceCredential } from "./types.js"
 
 /**
@@ -47,13 +47,13 @@ export function parseApiUrl(value: unknown): string | undefined {
   return url.origin
 }
 
-type RequestError = RenewalError | EnrollError
+type RequestError = RenewalError | EnrollError | ReturnError
 
 const isRequestError = (error: unknown): error is RequestError =>
-  RenewalError.isError(error) || EnrollError.isError(error)
+  RenewalError.isError(error) || EnrollError.isError(error) || ReturnError.isError(error)
 
 /**
- * True when renewal or enrollment got no HTTP response, which both report as an error with a cause
+ * True when the request got no HTTP response, which each kind reports as an error with a cause
  * and no status, or a server error (5xx), as an edge in front of an unreachable zone answers.
  */
 const missed = (error: unknown): error is RequestError =>
@@ -64,15 +64,19 @@ const missed = (error: unknown): error is RequestError =>
 const missDescription = (error: RequestError, url: string): string =>
   error.status === undefined ? `no response from ${url}` : `${url} answered ${String(error.status)}`
 
-/** A new error of `kind`'s class, so the caller still tells a renewal from an enrollment. */
+/** A new error of `kind`'s class, so the caller still tells one request from another. */
 const sameKind = (
   kind: RequestError,
   message: string,
   options: ErrorOptions & { status?: number }
-): RequestError =>
-  RenewalError.isError(kind)
-    ? new RenewalError(message, options)
+): RequestError => {
+  if (RenewalError.isError(kind)) {
+    return new RenewalError(message, options)
+  }
+  return ReturnError.isError(kind)
+    ? new ReturnError(message, options)
     : new EnrollError(message, options)
+}
 
 /**
  * Run a provisioning request at the API URL the platform named for the device's zone, or at

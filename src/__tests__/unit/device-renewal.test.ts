@@ -177,15 +177,6 @@ describe("Device credential renewal", () => {
     await device.disconnect()
   })
 
-  it("refuses to connect with an expired credential", async () => {
-    vi.setSystemTime(ISSUED + 31 * DAY_MS)
-    const device = newDevice(await seeded(credential))
-
-    await expect(device.connect()).rejects.toBeInstanceOf(CredentialError)
-    await expect(device.connect()).rejects.toThrow("claim the device again with a new claim code")
-    expect(connect).not.toHaveBeenCalled()
-  })
-
   it("schedules nothing for a credential without an expiry", async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)

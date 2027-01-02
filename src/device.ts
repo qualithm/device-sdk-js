@@ -34,17 +34,19 @@ import {
   PayloadTooLargeError,
   PlanLimitError,
   RenewalError,
+  ReturnError,
   TopicError
 } from "./errors.js"
 import { ProvisioningServer, type ProvisioningServerOptions } from "./provision-server.js"
 import {
-  assertNotExpired,
+  isExpired,
   RENEW_SPREAD_MS,
   renewalDeadline,
   renewalTime,
   renewCredential,
   sameSecret
 } from "./renew.js"
+import { askToReturn } from "./return.js"
 import { createFileCredentialStore } from "./store.js"
 import type {
   BrokerEndpoint,
@@ -75,6 +77,10 @@ const PUBLISH_RETRY_CAP_MS = 10_000
 const RENEW_RETRY_BASE_MS = 60_000
 /** The largest wait before retrying a failed renewal, in milliseconds. */
 const RENEW_RETRY_CAP_MS = 3_600_000
+/** The ceiling of the first wait before asking to come back again, when asking failed. */
+const RETURN_RETRY_BASE_MS = 60_000
+/** The largest such wait, and how long a credential that still works isn't asked about again. */
+const RETURN_RETRY_CAP_MS = 3_600_000
 /** The CONNACK reasons that can mean the credential is wrong: a bad password, or not authorized. */
 const CREDENTIAL_REASON_CODES = new Set<unknown>([0x86, 0x87])
 /** The longest delay `setTimeout` accepts; a later renewal is re-armed when it fires. */
@@ -135,6 +141,13 @@ type Standby = { credential: DeviceCredential; tried: boolean }
 
 /** How one renewal attempt ended. */
 type Renewal = { ok: true; credential: DeviceCredential } | { ok: false; error: Error }
+
+/** Keep a timer from holding the process open, where the runtime can. */
+const unref = (timer: ReturnType<typeof setTimeout>): void => {
+  if (typeof timer === "object" && "unref" in timer) {
+    timer.unref()
+  }
+}
 
 /** Listener notified on every connection-state transition. */
 export type StateListener = (state: ConnectionState) => void
@@ -324,6 +337,16 @@ export class Device {
   private renewTimer: ReturnType<typeof setTimeout> | null = null
   private renewFailures = 0
   private standby: Standby | null = null
+  /** Whether the gateway refused every credential the device holds since it last connected. */
+  private refused = false
+  /** Whether the device waits for a person to let it back in. */
+  private waiting = false
+  /** Whether a request to come back is under way beside the reconnecting client. */
+  private returning = false
+  /** Ends the current pause between two asks. */
+  private endPause: (() => void) | null = null
+  /** Armed while the platform has just said that the refused credential still works. */
+  private askTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(options: DeviceOptions) {
     this.options = options
@@ -448,17 +471,22 @@ export class Device {
   /**
    * Provision (claim once, or load the stored credential) and open the
    * auto-reconnecting MQTT-over-TLS session. Resolves once connected.
+   *
+   * When the gateway refuses the stored credential because it expired or was replaced, the device
+   * asks to come back. Its state is then `waiting` until a person on the team lets it in, which can
+   * take days, and this call goes on waiting too.
+   *
+   * @throws {@link CredentialError} when the credential can't come back: claim the device again.
    */
   async connect(): Promise<void> {
     const stored = await this.provision()
-    assertNotExpired(stored)
     // With time left, connecting comes first: after an outage, a fleet would renew all at once.
     const deadline = renewalDeadline(stored)
     const renewal =
       deadline !== undefined && deadline <= Date.now() ? await this.renew(stored) : undefined
     const credential = renewal?.ok === true ? renewal.credential : stored
     this.credential = credential
-    await this.openConnection(credential)
+    await this.openOrReturn(credential)
     this.scheduleRenewal()
   }
 
@@ -544,6 +572,11 @@ export class Device {
   async disconnect(): Promise<void> {
     this.setState("closed")
     this.clearRenewal()
+    this.endPause?.()
+    if (this.askTimer !== null) {
+      clearTimeout(this.askTimer)
+      this.askTimer = null
+    }
     const { client } = this
     if (client === null) {
       return
@@ -704,10 +737,7 @@ export class Device {
       },
       Math.min(MAX_TIMER_MS, Math.max(0, wait))
     )
-    // A pending renewal never keeps the process alive.
-    if (typeof timer === "object" && "unref" in timer) {
-      timer.unref()
-    }
+    unref(timer)
     this.renewTimer = timer
   }
 
@@ -731,6 +761,177 @@ export class Device {
     if (this.renewTimer !== null) {
       clearTimeout(this.renewTimer)
       this.renewTimer = null
+    }
+  }
+
+  /** Open the session, asking to come back for as long as the credential has ended. */
+  private async openOrReturn(credential: DeviceCredential): Promise<void> {
+    this.refused = false
+    try {
+      await this.openConnection(credential)
+    } catch (error) {
+      const current = this.credential ?? credential
+      // The clock alone starts nothing: the gateway was tried, and the platform has the last word.
+      const back = this.mayHaveEnded(current) ? await this.comeBack(current, false) : undefined
+      if (back === undefined) {
+        throw error
+      }
+      await this.openOrReturn(back)
+    }
+  }
+
+  /**
+   * Ask to come back until a person lets the device in, then store the credential it was given.
+   *
+   * @param credential - The refused credential
+   * @param patient - Whether to go on after an ask that failed before the device was told to wait
+   * @returns the new credential, or `undefined` when there is none to wait for: the platform says
+   *   the old one still works, the device has connected or closed, or the first ask failed
+   * @throws {@link CredentialError} when the credential can't come back
+   */
+  private async comeBack(
+    credential: DeviceCredential,
+    patient: boolean
+  ): Promise<DeviceCredential | undefined> {
+    this.clearRenewal()
+    let asking = credential
+    let failures = 0
+    try {
+      while (!this.isSettled()) {
+        let wait: number
+        try {
+          const held = asking
+          const answer = await atApiUrl(this.options.provisioningUrl, held, async (baseUrl) =>
+            askToReturn(baseUrl, held)
+          )
+          if (answer.status === "approved") {
+            const { endedCredential: _older, ...ended } = held
+            const back = { ...answer.credential, endedCredential: ended }
+            await this.saveRenewed(back, held)
+            this.standby = null
+            return this.isSettled() ? undefined : this.adopt(back)
+          }
+          if (answer.secret !== undefined) {
+            asking = this.adopt({ ...held, returnSecret: answer.secret })
+            await this.keep(asking)
+          }
+          failures = 0
+          wait = answer.askAgainMs
+          if (!this.isSettled()) {
+            this.waiting = true
+            this.setState("waiting")
+          }
+        } catch (error) {
+          const status = ReturnError.isError(error) ? error.status : undefined
+          if (status === 409) {
+            return undefined
+          }
+          if (status === 401 && asking.endedCredential !== undefined) {
+            // The approval was taken back before its credential was used: ask with the old one.
+            asking = this.adopt(asking.endedCredential)
+            continue
+          }
+          if (status === 401) {
+            throw new CredentialError(
+              "the stored credential has ended and can't come back: claim the device again with a new claim code",
+              { cause: error }
+            )
+          }
+          this.emitError(asError(error))
+          if (!patient && !this.waiting) {
+            return undefined
+          }
+          failures += 1
+          wait = reconnectDelay(failures, RETURN_RETRY_BASE_MS, RETURN_RETRY_CAP_MS)
+        }
+        await this.pause(wait)
+      }
+      return undefined
+    } finally {
+      this.waiting = false
+    }
+  }
+
+  /** Whether a credential the gateway didn't accept is worth asking about. */
+  private mayHaveEnded(credential: DeviceCredential): boolean {
+    return this.refused || isExpired(credential)
+  }
+
+  /** Whether there is nothing left to come back for: the session is up, or closed for good. */
+  private isSettled(): boolean {
+    return this.state === "closed" || this.state === "connected"
+  }
+
+  private adopt(credential: DeviceCredential): DeviceCredential {
+    this.credential = credential
+    return credential
+  }
+
+  /** Wait, until the device connects or closes. */
+  private async pause(ms: number): Promise<void> {
+    if (this.isSettled()) {
+      return
+    }
+    await new Promise<void>((resolve) => {
+      const end = (): void => {
+        clearTimeout(timer)
+        this.endPause = null
+        resolve()
+      }
+      const timer = setTimeout(end, Math.min(MAX_TIMER_MS, ms))
+      this.endPause = end
+    })
+  }
+
+  /**
+   * Ask to come back beside a client that goes on reconnecting, so the messages it holds are sent
+   * once the device is let in. A credential that can't come back closes the device.
+   */
+  private async returnBeside(client: MqttClient): Promise<void> {
+    const { credential } = this
+    if (credential === null || this.returning || this.askTimer !== null) {
+      return
+    }
+    this.returning = true
+    try {
+      const back = await this.comeBack(credential, true)
+      if (back !== undefined) {
+        // The next reconnect presents it.
+        this.refused = false
+        Object.assign(client.options, this.credentialOptions(back))
+      } else if (!this.isSettled()) {
+        // Refused for another reason, which the client waits out. Ask again only after a while.
+        this.askTimer = setTimeout(() => {
+          this.askTimer = null
+        }, RETURN_RETRY_CAP_MS)
+        unref(this.askTimer)
+      }
+      this.scheduleRenewal()
+    } catch (error) {
+      this.emitError(asError(error))
+      await this.disconnect()
+    } finally {
+      this.returning = false
+    }
+  }
+
+  /** The gateway accepted the credential: drop what was kept in case it couldn't come back. */
+  private settleReturn(): void {
+    this.refused = false
+    const { credential } = this
+    if (credential?.returnSecret === undefined && credential?.endedCredential === undefined) {
+      return
+    }
+    const { returnSecret: _secret, endedCredential: _ended, ...kept } = credential
+    void this.keep(this.adopt(kept))
+  }
+
+  /** Store a credential, reporting a failure through `onError`. */
+  private async keep(credential: DeviceCredential): Promise<void> {
+    try {
+      await this.store.save(credential)
+    } catch (error) {
+      this.emitError(asError(error))
     }
   }
 
@@ -818,6 +1019,7 @@ export class Device {
         this.planLimited = true
       }
       if (isCredentialRefusal(packet)) {
+        this.refused = this.standby?.tried !== false
         this.presentStandby(client)
       }
       const port = typeof client.options.port === "number" ? client.options.port : DEFAULT_PORT
@@ -829,7 +1031,9 @@ export class Device {
     client.on("connect", () => {
       this.planLimitRefusal = undefined
       this.settleStandby()
+      this.settleReturn()
       this.setState("connected")
+      this.endPause?.()
       if (this.hasConnectedOnce) {
         // A reconnect re-declares the manifest; the platform upserts it.
         void this.publishManifest().catch((error: unknown) => {
@@ -839,12 +1043,18 @@ export class Device {
       this.hasConnectedOnce = true
     })
     client.on("reconnect", () => {
-      this.setState("reconnecting")
+      this.setState(this.waiting ? "waiting" : "reconnecting")
     })
     client.on("close", () => {
       this.planLimitRefusal = undefined
-      if (this.state !== "closed") {
-        this.setState("reconnecting")
+      if (this.state === "closed") {
+        return
+      }
+      this.setState(this.waiting ? "waiting" : "reconnecting")
+      const { credential } = this
+      // Before the first connection, connect() asks.
+      if (this.hasConnectedOnce && credential !== null && this.mayHaveEnded(credential)) {
+        void this.returnBeside(client)
       }
     })
     client.on("message", (topic, payload, packet) => {
@@ -892,8 +1102,8 @@ export class Device {
    * next backoff delay varies the wait per attempt while mqtt.js keeps owning
    * the timer, so `end()` still clears it and never re-arms it. The `close`
    * listener is prepended to run before mqtt.js's own. After a plan-limit
-   * refusal each wait grows by {@link PLAN_LIMIT_RETRY_MS} until a connect is
-   * accepted.
+   * refusal, or while the device waits to be let back in, each wait grows by
+   * {@link PLAN_LIMIT_RETRY_MS} until a connect is accepted.
    */
   private bindReconnectBackoff(client: MqttClient): void {
     const base = this.options.reconnectPeriodMs ?? DEFAULT_RECONNECT_MS
@@ -903,7 +1113,8 @@ export class Device {
     let failures = 0
     const arm = (): void => {
       const wait = reconnectDelay(Math.max(1, failures), base)
-      client.options.reconnectPeriod = this.planLimited ? PLAN_LIMIT_RETRY_MS + wait : wait
+      client.options.reconnectPeriod =
+        this.planLimited || this.waiting ? PLAN_LIMIT_RETRY_MS + wait : wait
     }
     client.on("connect", () => {
       failures = 0

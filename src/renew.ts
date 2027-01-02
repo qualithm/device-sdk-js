@@ -10,7 +10,7 @@ import * as x509 from "@peculiar/x509"
 
 import { zoneEndpoints } from "./claim.js"
 import { generateDeviceCsr } from "./csr.js"
-import { CredentialError, RenewalError } from "./errors.js"
+import { RenewalError } from "./errors.js"
 import type { DeviceCredential } from "./types.js"
 import { trimTrailingSlash } from "./url.js"
 
@@ -99,31 +99,60 @@ export const sameSecret = (a: DeviceCredential | null, b: DeviceCredential): boo
   a.privateKeyPem === b.privateKeyPem &&
   a.certificatePem === b.certificatePem
 
-/**
- * Refuse a credential that has already expired, with what to do about it.
- *
- * @throws {@link CredentialError} when the credential's expiry has passed
- */
-export const assertNotExpired = (credential: DeviceCredential, now: number = Date.now()): void => {
+/** Whether a credential's expiry has passed by this device's clock, which may be wrong. */
+export const isExpired = (credential: DeviceCredential, now: number = Date.now()): boolean => {
   const lifetime = credentialLifetime(credential)
-  if (lifetime !== undefined && lifetime.end <= now) {
-    throw new CredentialError(
-      `the stored credential expired at ${new Date(lifetime.end).toISOString()}: claim the device again with a new claim code`
-    )
-  }
+  return lifetime !== undefined && lifetime.end <= now
 }
 
-type RenewEnvelope = {
-  message?: string
-  data?: {
-    secret?: string
-    broker?: unknown
-    apiUrl?: unknown
-    credential?: { expiresAt?: string | null }
-    certificatePem?: string
-    caCertificatePem?: string
-  }
+/** The credential in a response that replaces one the device holds. */
+export type IssuedData = {
+  secret?: string
+  broker?: unknown
+  apiUrl?: unknown
+  credential?: { expiresAt?: string | null }
+  certificatePem?: string
+  caCertificatePem?: string
 }
+
+/**
+ * The credential a response gives in place of `current`, for the same device and of the same kind.
+ *
+ * @param current - The credential it replaces
+ * @param data - The response's credential
+ * @param issuedAt - When the device asked, as ISO-8601
+ * @param privateKeyPem - The key a new certificate was asked for
+ * @returns the credential to store, or `undefined` when the response carries none
+ */
+export const issuedCredential = (
+  current: DeviceCredential,
+  data: IssuedData,
+  issuedAt: string,
+  privateKeyPem?: string
+): DeviceCredential | undefined => {
+  const { expiresAt: _expiry, returnSecret: _secret, endedCredential: _ended, ...kept } = current
+  const { certificatePem, caCertificatePem, secret } = data
+  const expiresAt = data.credential?.expiresAt
+  const next = {
+    ...kept,
+    issuedAt,
+    ...(typeof expiresAt === "string" && { expiresAt }),
+    ...zoneEndpoints(data, current)
+  }
+  if (current.kind === "cert") {
+    return certificatePem === undefined || privateKeyPem === undefined
+      ? undefined
+      : {
+          ...next,
+          privateKeyPem,
+          certificatePem,
+          ...(caCertificatePem !== undefined && { caCertificatePem })
+        }
+  }
+  return secret === undefined ? undefined : { ...next, token: secret }
+}
+
+type RenewEnvelope = { message?: string; data?: IssuedData }
 
 const safeJson = async (response: Response): Promise<unknown> => {
   try {
@@ -135,8 +164,8 @@ const safeJson = async (response: Response): Promise<unknown> => {
 
 const toBase64 = (bytes: ArrayBuffer): string => Buffer.from(bytes).toString("base64")
 
-/** Sign the renewal proof with the certificate credential's current key: raw `r || s`, base64. */
-const signProof = async (privateKeyPem: string, message: string): Promise<string> => {
+/** Sign a proof with the certificate credential's current key: raw `r || s`, base64. */
+export const signProof = async (privateKeyPem: string, message: string): Promise<string> => {
   const der = x509.PemConverter.decodeFirst(privateKeyPem)
   const key = await crypto.subtle.importKey("pkcs8", der, EC_KEY_ALGORITHM, false, ["sign"])
   const signature = await crypto.subtle.sign(
@@ -150,7 +179,7 @@ const signProof = async (privateKeyPem: string, message: string): Promise<string
 const post = async (
   url: string,
   init: { headers: Record<string, string>; body?: string }
-): Promise<RenewEnvelope["data"] & object> => {
+): Promise<IssuedData> => {
   let response: Response
   try {
     response = await fetch(url, { method: "POST", ...init })
@@ -211,20 +240,11 @@ export const renewCredential = async (
         signature
       })
     })
-    if (data.certificatePem === undefined) {
+    const renewed = issuedCredential(credential, data, issuedAt, next.privateKeyPem)
+    if (renewed === undefined) {
       throw new RenewalError("the renewal response carries no certificate")
     }
-    const { expiresAt: _previousExpiry, ...current } = credential
-    const certExpiresAt = data.credential?.expiresAt
-    return {
-      ...current,
-      privateKeyPem: next.privateKeyPem,
-      certificatePem: data.certificatePem,
-      ...(data.caCertificatePem !== undefined && { caCertificatePem: data.caCertificatePem }),
-      issuedAt,
-      ...(typeof certExpiresAt === "string" && { expiresAt: certExpiresAt }),
-      ...zoneEndpoints(data, credential)
-    }
+    return renewed
   }
 
   if (credential.token === undefined || credential.token === "") {
@@ -236,16 +256,9 @@ export const renewCredential = async (
       authorization: `Basic ${btoa(`${credential.deviceId}:${credential.token}`)}`
     }
   })
-  if (data.secret === undefined) {
+  const renewed = issuedCredential(credential, data, issuedAt)
+  if (renewed === undefined) {
     throw new RenewalError("the renewal response carries no secret")
   }
-  const { expiresAt: _previous, ...rest } = credential
-  const expiresAt = data.credential?.expiresAt
-  return {
-    ...rest,
-    token: data.secret,
-    issuedAt,
-    ...(typeof expiresAt === "string" && { expiresAt }),
-    ...zoneEndpoints(data, credential)
-  }
+  return renewed
 }

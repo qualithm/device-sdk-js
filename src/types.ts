@@ -57,6 +57,13 @@ export type DeviceCredential = {
    * which renews at {@link DeviceOptions.provisioningUrl}.
    */
   apiUrl?: string
+  /**
+   * The secret of this device's request to come back, kept while it waits for a person to let it
+   * in. Only the device that sends it gets the new credential.
+   */
+  returnSecret?: string
+  /** The ended credential this one was given in place of, until the gateway accepts this one. */
+  endedCredential?: DeviceCredential
 }
 
 /**
@@ -64,7 +71,9 @@ export type DeviceCredential = {
  *
  * `idle` → `provisioning` (first boot only) → `connecting` → `connected`;
  * a dropped link transitions to `reconnecting` until the next `connected`.
- * `closed` is terminal for an explicit {@link Device.disconnect}.
+ * `waiting` means the credential has ended, and a person on the team must let the device back in.
+ * `closed` is terminal: after an explicit {@link Device.disconnect}, or once the credential can't
+ * come back.
  */
 export type ConnectionState =
   | "idle"
@@ -72,6 +81,7 @@ export type ConnectionState =
   | "connecting"
   | "connected"
   | "reconnecting"
+  | "waiting"
   | "closed"
 
 /**

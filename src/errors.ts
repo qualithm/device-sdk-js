@@ -22,6 +22,7 @@ const COMMAND_ERROR_TAG = "CommandError" as const
 const PROVISIONING_ERROR_TAG = "ProvisioningError" as const
 const PAYLOAD_TOO_LARGE_ERROR_TAG = "PayloadTooLargeError" as const
 const RENEWAL_ERROR_TAG = "RenewalError" as const
+const RETURN_ERROR_TAG = "ReturnError" as const
 const TOPIC_ERROR_TAG = "TopicError" as const
 
 /** Base error for all device SDK errors. */
@@ -113,6 +114,26 @@ export class RenewalError extends QualithmDeviceError {
   /** Type-narrowing check for RenewalError. */
   static override isError(value: unknown): value is RenewalError {
     return value instanceof RenewalError
+  }
+}
+
+/** Failure asking the platform to let a device whose credential has ended come back. */
+export class ReturnError extends QualithmDeviceError {
+  /** Discriminant tag — always `"ReturnError"`. */
+  override readonly tag = RETURN_ERROR_TAG
+
+  /** HTTP status returned by the provisioning endpoint, if any. */
+  readonly status: number | undefined
+
+  constructor(message: string, options?: ErrorOptions & { status?: number }) {
+    super(message, options)
+    this.name = "ReturnError"
+    this.status = options?.status
+  }
+
+  /** Type-narrowing check for ReturnError. */
+  static override isError(value: unknown): value is ReturnError {
+    return value instanceof ReturnError
   }
 }
 

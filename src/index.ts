@@ -35,6 +35,7 @@ export {
   ProvisioningError,
   QualithmDeviceError,
   RenewalError,
+  ReturnError,
   TopicError
 } from "./errors.js"
 

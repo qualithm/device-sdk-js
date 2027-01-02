@@ -3,10 +3,10 @@ import "reflect-metadata"
 import * as x509 from "@peculiar/x509"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { CredentialError, RenewalError } from "../../errors.js"
+import { RenewalError } from "../../errors.js"
 import {
-  assertNotExpired,
   credentialLifetime,
+  isExpired,
   RENEW_SPREAD_MS,
   renewalDeadline,
   renewalTime,
@@ -116,18 +116,9 @@ describe("renewal timing", () => {
     ).toBeUndefined()
   })
 
-  it("refuses an expired credential with what to do", () => {
-    expect(() => {
-      assertNotExpired(token, Date.parse("2026-02-01T00:00:00Z"))
-    }).toThrow(CredentialError)
-    expect(() => {
-      assertNotExpired(token, Date.parse("2026-02-01T00:00:00Z"))
-    }).toThrow(
-      "the stored credential expired at 2026-01-31T00:00:00.000Z: claim the device again with a new claim code"
-    )
-    expect(() => {
-      assertNotExpired(token, Date.parse("2026-01-30T00:00:00Z"))
-    }).not.toThrow()
+  it("tells an expired credential from one with time left", () => {
+    expect(isExpired(token, Date.parse("2026-02-01T00:00:00Z"))).toBe(true)
+    expect(isExpired(token, Date.parse("2026-01-30T00:00:00Z"))).toBe(false)
   })
 })
 

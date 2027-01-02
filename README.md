@@ -130,8 +130,13 @@ claimed broker has none, so it needs `broker.host` or a fresh claim.
   and renews again later. Renewals are spread over three hours, so a fleet doesn't renew together. A
   credential that lives less than about a day and a half renews two thirds of the way through its
   lifetime instead. The device renews at its zone's API URL. A failed renewal keeps the old
-  credential and retries. A device that was off past its credential's expiry refuses to connect with
-  a `CredentialError` that says to claim it again.
+  credential and retries.
+- **Coming back after a long time away** — a device whose credential has ended asks Qualithm to let
+  it back in. Its state is `waiting` until someone on your team answers, and `connect()` goes on
+  waiting too, even across a restart. Once it is let in, it stores its new credential and connects.
+  A device that was already running keeps its messages in memory meanwhile, as it does offline. A
+  credential that can't come back, such as one you revoked, ends with a `CredentialError` that says
+  to claim the device again. The device's own clock never decides this.
 - **Pluggable storage** — supply your own `CredentialStore` (flash/NVS, secure element, keychain)
   for constrained or hardened targets.
 
