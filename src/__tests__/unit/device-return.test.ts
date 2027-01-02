@@ -346,6 +346,22 @@ describe("a device whose credential has ended", () => {
     expect(device.connectionState).toBe("idle")
   })
 
+  it("stays connected when what follows the connect fails", async () => {
+    gateway.accepts = "qm_dsk_old"
+    // The manifest, which goes out first, is refused.
+    const spy = vi
+      .spyOn(FakeMqttClient.prototype, "publish")
+      .mockImplementation((_topic, _message, _opts, cb) => {
+        cb(new Error("not authorized"))
+      })
+    const { device } = newDevice(await seeded(credential))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await result).not.toBe("connected")
+    expect(device.connectionState).toBe("connected")
+    spy.mockRestore()
+  })
+
   it("stores its request's secret later when the store was away", async () => {
     platform(
       () => waiting("qm_ret_1"),

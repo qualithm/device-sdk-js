@@ -493,7 +493,7 @@ export class Device {
     try {
       await this.openOrReturn(credential)
     } catch (error) {
-      if (this.state !== "closed") {
+      if (this.state !== "closed" && this.client === null) {
         // Nothing is left running: it may connect or be provisioned again.
         this.setState("idle")
       }
