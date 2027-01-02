@@ -493,8 +493,8 @@ export class Device {
     try {
       await this.openOrReturn(credential)
     } catch (error) {
-      if (this.state === "waiting") {
-        // It can't come back, and nothing is left running: it may be provisioned again.
+      if (this.state !== "closed") {
+        // Nothing is left running: it may connect or be provisioned again.
         this.setState("idle")
       }
       throw error
@@ -1082,7 +1082,8 @@ export class Device {
     })
     client.on("close", () => {
       this.planLimitRefusal = undefined
-      if (this.state === "closed") {
+      // A client whose first connection failed is dropped, and may close only after that.
+      if (this.state === "closed" || this.client !== client) {
         return
       }
       this.setState(this.waiting ? "waiting" : "reconnecting")

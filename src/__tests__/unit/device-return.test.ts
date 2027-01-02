@@ -336,6 +336,16 @@ describe("a device whose credential has ended", () => {
     expect(device.connectionState).toBe("idle")
   })
 
+  it("is idle after a first refusal for good, even when the client closes late", async () => {
+    platform(() => refusal(401))
+    const { device } = newDevice(await seeded(credential))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(10)
+    expect(CredentialError.isError(await result)).toBe(true)
+    gateway.clients[0]?.emit("close")
+    expect(device.connectionState).toBe("idle")
+  })
+
   it("stores its request's secret later when the store was away", async () => {
     platform(
       () => waiting("qm_ret_1"),
