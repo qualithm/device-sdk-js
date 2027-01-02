@@ -57,6 +57,12 @@ export type DeviceCredential = {
    * which renews at {@link DeviceOptions.provisioningUrl}.
    */
   apiUrl?: string
+  /**
+   * The other credential of the last renewal, kept until the gateway accepts one of the two, so a
+   * device whose renewed credential is refused can go back, after a restart too. The SDK sets and
+   * clears it. A store must keep it as it keeps the other fields.
+   */
+  previous?: DeviceCredential
 }
 
 /**
