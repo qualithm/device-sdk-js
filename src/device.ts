@@ -493,7 +493,7 @@ export class Device {
     try {
       await this.openOrReturn(credential)
     } catch (error) {
-      if (this.state !== "closed" && this.client === null) {
+      if (this.state !== "closed") {
         // Nothing is left running: it may connect or be provisioned again.
         this.setState("idle")
       }
@@ -601,6 +601,20 @@ export class Device {
     this.client = null
     this.commandSubscribed = false
     this.hasConnectedOnce = false
+  }
+
+  /** End a session that opened, when what follows the connect fails: a retry opens its own. */
+  private dropClient(): void {
+    const { client } = this
+    if (client === null) {
+      return
+    }
+    this.client = null
+    this.commandSubscribed = false
+    this.hasConnectedOnce = false
+    this.clearRenewal()
+    this.endPause?.()
+    client.end(true)
   }
 
   /** Load the stored credential, or claim once and persist it. */
@@ -813,20 +827,24 @@ export class Device {
    *
    * @param credential - The refused credential
    * @param patient - Whether to go on after an ask that failed before the device was told to wait
+   * @param client - The client it asks beside, if any: once that one is dropped, it stops asking
    * @returns the new credential, or `undefined` when there is none to wait for: the platform says
    *   the old one still works, the device has connected or closed, or the first ask failed
    * @throws {@link CredentialError} when the credential can't reconnect
    */
   private async comeBack(
     credential: DeviceCredential,
-    patient: boolean
+    patient: boolean,
+    client?: MqttClient
   ): Promise<DeviceCredential | undefined> {
+    const isOver = (): boolean =>
+      this.isSettled() || (client !== undefined && this.client !== client)
     this.clearRenewal()
     let asking = credential
     let failures = 0
     let isKept = true
     try {
-      while (!this.isSettled()) {
+      while (!isOver()) {
         let wait: number
         if (!isKept) {
           isKept = await this.keep(asking)
@@ -841,7 +859,7 @@ export class Device {
             const back = { ...answer.credential, endedCredential: ended }
             await this.saveRenewed(back, held)
             this.standby = null
-            return this.isSettled() ? undefined : this.adopt(back)
+            return isOver() ? undefined : this.adopt(back)
           }
           if (answer.secret !== undefined) {
             asking = this.adopt({ ...held, returnSecret: answer.secret })
@@ -849,7 +867,7 @@ export class Device {
           }
           failures = 0
           wait = answer.askAgainMs
-          if (!this.isSettled()) {
+          if (!isOver()) {
             this.waiting = true
             this.setState("waiting")
           }
@@ -927,7 +945,10 @@ export class Device {
     }
     this.returning = true
     try {
-      const back = await this.comeBack(credential, true)
+      const back = await this.comeBack(credential, true, client)
+      if (this.client !== client) {
+        return
+      }
       if (back !== undefined) {
         // The next reconnect presents it.
         this.refused = false
@@ -941,6 +962,9 @@ export class Device {
       }
       this.scheduleRenewal()
     } catch (error) {
+      if (this.client !== client) {
+        return
+      }
       this.emitError(asError(error))
       await this.disconnect()
     } finally {
@@ -999,8 +1023,16 @@ export class Device {
       this.redirectSave = null
       throw error
     }
-    await this.publishManifest()
-    await this.ensureCommandSubscription()
+    try {
+      await this.publishManifest()
+      await this.ensureCommandSubscription()
+    } catch (error) {
+      if (this.state !== "closed") {
+        this.dropClient()
+        this.setState("idle")
+      }
+      throw error
+    }
   }
 
   private buildClientOptions(credential: DeviceCredential): IClientOptions {

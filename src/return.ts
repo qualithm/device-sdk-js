@@ -73,7 +73,7 @@ const proofOf = async (
  * @param credential - The ended credential, with the secret of the request it made, if any
  * @returns Whether the device still waits, or the credential it was given
  * @throws {@link ReturnError} when the platform can't be reached or refuses. Status `401` means the
- *   credential can never come back, and `409` that it still works
+ *   credential can never come back, and `409` that it still works or can't come back for now
  */
 export const askToReturn = async (
   baseUrl: string,

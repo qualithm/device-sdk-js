@@ -346,8 +346,9 @@ describe("a device whose credential has ended", () => {
     expect(device.connectionState).toBe("idle")
   })
 
-  it("stays connected when what follows the connect fails", async () => {
+  it("leaves nothing running when what follows the connect fails, so a retry has one session", async () => {
     gateway.accepts = "qm_dsk_old"
+    platform(() => refusal(409))
     // The manifest, which goes out first, is refused.
     const spy = vi
       .spyOn(FakeMqttClient.prototype, "publish")
@@ -358,8 +359,44 @@ describe("a device whose credential has ended", () => {
     const result = outcome(device.connect())
     await vi.advanceTimersByTimeAsync(120_000)
     expect(await result).not.toBe("connected")
-    expect(device.connectionState).toBe("connected")
+    expect(device.connectionState).toBe("idle")
     spy.mockRestore()
+    const retry = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(10)
+    expect(await retry).toBe("connected")
+    expect(gateway.clients.map(({ ended }) => ended)).toEqual([true, false])
+  })
+
+  it("asks once at a time, and has one session, when it is refused before the manifest is out", async () => {
+    gateway.accepts = "qm_dsk_old"
+    const asks = platform(
+      () => waiting("qm_ret_1"),
+      () => waiting("qm_ret_2"),
+      () => waiting(),
+      () => approved("qm_dsk_new")
+    )
+    let fail: ((error?: Error) => void) | undefined
+    const spy = vi
+      .spyOn(FakeMqttClient.prototype, "publish")
+      .mockImplementation((_topic, _message, _opts, cb) => {
+        fail = cb
+      })
+    const { device } = newDevice(await seeded(credential))
+    const result = outcome(device.connect())
+    await vi.advanceTimersByTimeAsync(10)
+    gateway.accepts = "qm_dsk_new"
+    gateway.clients[0]?.refuse()
+    await vi.advanceTimersByTimeAsync(10)
+    fail?.(new Error("connection closed"))
+    spy.mockRestore()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(asks).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(asks).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await result).toBe("connected")
+    expect(asks).toHaveLength(4)
+    expect(gateway.clients.map(({ ended }) => ended)).toEqual([true, false])
   })
 
   it("stores its request's secret later when the store was away", async () => {

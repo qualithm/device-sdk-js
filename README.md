@@ -132,11 +132,12 @@ claimed broker has none, so it needs `broker.host` or a fresh claim.
   lifetime instead. The device renews at its zone's API URL. A failed renewal keeps the old
   credential and retries.
 - **Reconnecting after a long time away** — a device whose credential has ended asks to reconnect.
-  Its state is `waiting` until someone on your team allows or refuses it, and `connect()` goes on
-  waiting too, even across a restart. Once it is allowed, it stores its new credential and connects.
-  A device that was already running keeps its messages in memory meanwhile, as it does offline. A
-  credential that can't reconnect, such as one you revoked, ends with a `CredentialError` that says
-  to claim the device again. The device's own clock never decides this.
+  Its state is `waiting` until someone on your team allows it, and `connect()` goes on waiting too,
+  even across a restart. Once it is allowed, it stores its new credential and connects. A device
+  that was refused goes on asking once a day, so the refusal can be undone. A device that was
+  already running keeps its messages in memory meanwhile, as it does offline. A credential that
+  can't reconnect, such as one you revoked, ends with a `CredentialError` that says to claim the
+  device again. The device's own clock never decides this.
 - **Pluggable storage** — supply your own `CredentialStore` (flash/NVS, secure element, keychain)
   for constrained or hardened targets.
 
