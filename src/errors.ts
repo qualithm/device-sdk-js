@@ -117,7 +117,7 @@ export class RenewalError extends QualithmDeviceError {
   }
 }
 
-/** Failure asking the platform to let a device whose credential has ended come back. */
+/** Failure asking the platform to let a device whose credential has ended reconnect. */
 export class ReturnError extends QualithmDeviceError {
   /** Discriminant tag — always `"ReturnError"`. */
   override readonly tag = RETURN_ERROR_TAG

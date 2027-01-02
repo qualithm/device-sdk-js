@@ -124,18 +124,18 @@ claimed broker has none, so it needs `broker.host` or a fresh claim.
   `publish()` rejects. Each QoS 1 message carries a `msg-id` user property that stays the same
   across its attempts, so the gateway stores it once. Set your own `msg-id` to choose the id.
 - **Credential renewal** — a credential that expires is renewed every day, so a device that keeps
-  running never needs claiming again, and one that was off for up to about four weeks comes back by
+  running never needs claiming again, and one that was off for up to about four weeks reconnects by
   itself. The renewed credential is stored and read back before it's used. The old one works until
   then: if the gateway refuses the renewed one the first time, the device goes back to the old one
   and renews again later. Renewals are spread over three hours, so a fleet doesn't renew together. A
   credential that lives less than about a day and a half renews two thirds of the way through its
   lifetime instead. The device renews at its zone's API URL. A failed renewal keeps the old
   credential and retries.
-- **Coming back after a long time away** — a device whose credential has ended asks Qualithm to let
-  it back in. Its state is `waiting` until someone on your team answers, and `connect()` goes on
-  waiting too, even across a restart. Once it is let in, it stores its new credential and connects.
+- **Reconnecting after a long time away** — a device whose credential has ended asks to reconnect.
+  Its state is `waiting` until someone on your team allows or refuses it, and `connect()` goes on
+  waiting too, even across a restart. Once it is allowed, it stores its new credential and connects.
   A device that was already running keeps its messages in memory meanwhile, as it does offline. A
-  credential that can't come back, such as one you revoked, ends with a `CredentialError` that says
+  credential that can't reconnect, such as one you revoked, ends with a `CredentialError` that says
   to claim the device again. The device's own clock never decides this.
 - **Pluggable storage** — supply your own `CredentialStore` (flash/NVS, secure element, keychain)
   for constrained or hardened targets.

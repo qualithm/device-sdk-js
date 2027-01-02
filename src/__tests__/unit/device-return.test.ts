@@ -530,7 +530,7 @@ describe("askToReturn", () => {
     platform(() => new Response("<html>", { status: 502 }))
     await expect(askToReturn("https://api.example.com", credential)).rejects.toMatchObject({
       status: 502,
-      message: "asking to come back failed with status 502"
+      message: "asking to reconnect failed with status 502"
     })
   })
 })

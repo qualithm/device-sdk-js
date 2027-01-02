@@ -89,7 +89,7 @@ export const askToReturn = async (
     })
   } catch (error) {
     throw new ReturnError(
-      "could not reach the provisioning endpoint to ask to come back: check the network connection",
+      "could not reach the provisioning endpoint to ask to reconnect: check the network connection",
       { cause: error }
     )
   }
@@ -98,7 +98,7 @@ export const askToReturn = async (
   const { status } = response
   if (!response.ok || data === undefined) {
     throw new ReturnError(
-      envelope?.message ?? `asking to come back failed with status ${String(status)}`,
+      envelope?.message ?? `asking to reconnect failed with status ${String(status)}`,
       { status }
     )
   }

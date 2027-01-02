@@ -477,10 +477,10 @@ export class Device {
    * auto-reconnecting MQTT-over-TLS session. Resolves once connected.
    *
    * When the gateway refuses the stored credential because it expired or was replaced, the device
-   * asks to come back. Its state is then `waiting` until a person on the team lets it in, which can
+   * asks to reconnect. Its state is then `waiting` until a person on the team allows it, which can
    * take days, and this call goes on waiting too.
    *
-   * @throws {@link CredentialError} when the credential can't come back: claim the device again.
+   * @throws {@link CredentialError} when the credential can't reconnect: claim the device again.
    */
   async connect(): Promise<void> {
     const stored = await this.provision()
@@ -815,7 +815,7 @@ export class Device {
    * @param patient - Whether to go on after an ask that failed before the device was told to wait
    * @returns the new credential, or `undefined` when there is none to wait for: the platform says
    *   the old one still works, the device has connected or closed, or the first ask failed
-   * @throws {@link CredentialError} when the credential can't come back
+   * @throws {@link CredentialError} when the credential can't reconnect
    */
   private async comeBack(
     credential: DeviceCredential,
@@ -866,7 +866,7 @@ export class Device {
           }
           if (status === 401) {
             throw new CredentialError(
-              "the stored credential has ended and can't come back: claim the device again with a new claim code",
+              "the stored credential has ended and can't reconnect: claim the device again with a new claim code",
               { cause: error }
             )
           }
